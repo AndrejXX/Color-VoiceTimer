@@ -1,0 +1,10 @@
+{
+  "name": "voice-timer-hud",
+  "version": "1.0.0",
+  "description": "Voice Timer Tactical HUD Android App",
+  "private": true,
+  "dependencies": {
+    "@capacitor/android": "^6.0.0",
+    "@capacitor/core": "^6.0.0"
+  }
+}
