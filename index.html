@@ -1192,12 +1192,13 @@
 
     function speakText(text) {
       const langTag = voiceLang === 'hr' ? 'hr-HR' : 'en-US';
-      const pitchVal = voiceGender === 'female' ? 1.12 : 0.84;
+      const wantMale = voiceGender === 'male';
+      const fallbackPitch = wantMale ? 0.68 : 1.12;
 
-      // 1. Native Android TTS bridge (guaranteed voice inside Capacitor APK)
+      // 1. Native Android TTS bridge (selects real male/female voice + deep pitch fallback)
       if (window.AndroidNative && typeof window.AndroidNative.speak === 'function') {
         try {
-          window.AndroidNative.speak(String(text), langTag, pitchVal);
+          window.AndroidNative.speak(String(text), langTag, voiceGender, fallbackPitch);
           return;
         } catch (e) {}
       }
@@ -1211,19 +1212,37 @@
       window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = langTag;
-      utter.rate = 1.0;
-      utter.pitch = pitchVal;
 
       const voices = window.speechSynthesis.getVoices();
       const langPrefix = voiceLang === 'hr' ? 'hr' : 'en';
       const matchingVoices = voices.filter(v => v.lang && v.lang.toLowerCase().startsWith(langPrefix));
 
+      const femaleHints = ['female', 'woman', '-iob-', '-sfg-', '-tpf-', '-tpc-', '-gba-', '-gbc-', '-gbg-', '-hrb-', 'zira', 'samantha', 'victoria', 'karen', 'ivana', 'lana', 'petra', 'gabrijela'];
+      const maleHints = ['male', 'man', '-iom-', '-iol-', '-tpd-', '-gbb-', '-gbd-', '-rjs-', '-hrc-', '-hrd-', 'david', 'mark', 'daniel', 'alex', 'ivan', 'marko', 'srecko'];
+
+      let matchedExactGender = false;
       if (matchingVoices.length > 0) {
-        const femaleHints = ['female', 'woman', 'zira', 'samantha', 'victoria', 'karen', 'ivana', 'lana', 'petra', 'google'];
-        const maleHints = ['male', 'man', 'david', 'mark', 'daniel', 'alex', 'ivan', 'marko'];
-        const hints = voiceGender === 'female' ? femaleHints : maleHints;
-        const preferred = matchingVoices.find(v => hints.some(h => v.name.toLowerCase().includes(h)));
-        utter.voice = preferred || matchingVoices[0];
+        const preferred = matchingVoices.find(v => {
+          const n = v.name.toLowerCase();
+          const isFem = femaleHints.some(h => n.includes(h));
+          const isMal = !isFem && maleHints.some(h => n.includes(h));
+          return wantMale ? isMal : isFem;
+        });
+
+        if (preferred) {
+          utter.voice = preferred;
+          matchedExactGender = true;
+        } else {
+          utter.voice = matchingVoices[0];
+        }
+      }
+
+      if (wantMale) {
+        utter.pitch = matchedExactGender ? 0.96 : 0.68;
+        utter.rate = matchedExactGender ? 1.0 : 0.95;
+      } else {
+        utter.pitch = matchedExactGender ? 1.05 : 1.12;
+        utter.rate = 1.0;
       }
 
       utter.onstart = () => setVoicePillSpeaking(true);
