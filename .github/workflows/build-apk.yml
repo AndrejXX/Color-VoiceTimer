@@ -167,12 +167,12 @@ jobs:
 
                       String[] femaleTokens = new String[] {
                           "female", "woman", "-iob-", "-sfg-", "-tpf-", "-tpc-",
-                          "-gba-", "-gbc-", "-gbg-", "-hrb-", "-f-", "_f_",
+                          "-gba-", "-gbc-", "-gbg-", "-hra-", "-hrc-", "-hrd-", "-f-", "_f_",
                           "samantha", "victoria", "zira", "karen", "ivana", "lana", "petra", "gabrijela"
                       };
                       String[] maleTokens = new String[] {
                           "male", "man", "-iom-", "-iol-", "-tpd-",
-                          "-gbb-", "-gbd-", "-rjs-", "-hrc-", "-hrd-", "-m-", "_m_",
+                          "-gbb-", "-gbd-", "-rjs-", "-hrb-", "-m-", "_m_",
                           "david", "mark", "daniel", "alex", "ivan", "marko", "srecko"
                       };
 
@@ -190,14 +190,24 @@ jobs:
                           }
                       }
 
-                      if (wantMale && matching.size() > 1) {
-                          Voice defVoice = tts.getDefaultVoice();
-                          for (Voice v : matching) {
-                              String n = v.getName().toLowerCase(Locale.ROOT);
-                              if (defVoice != null && v.getName().equals(defVoice.getName())) continue;
-                              if (containsAny(n, femaleTokens)) continue;
-                              tts.setVoice(v);
-                              return false;
+                      if (matching.size() > 1) {
+                          if (!wantMale) {
+                              for (Voice v : matching) {
+                                  String n = v.getName().toLowerCase(Locale.ROOT);
+                                  if (!containsAny(n, maleTokens)) {
+                                      tts.setVoice(v);
+                                      return true;
+                                  }
+                              }
+                          } else {
+                              Voice defVoice = tts.getDefaultVoice();
+                              for (Voice v : matching) {
+                                  String n = v.getName().toLowerCase(Locale.ROOT);
+                                  if (defVoice != null && v.getName().equals(defVoice.getName())) continue;
+                                  if (containsAny(n, femaleTokens)) continue;
+                                  tts.setVoice(v);
+                                  return false;
+                              }
                           }
                       }
 
@@ -218,10 +228,10 @@ jobs:
                               boolean wantMale = "male".equalsIgnoreCase(gender);
 
                               if (wantMale) {
-                                  tts.setPitch(exactGenderMatch ? 0.95f : fallbackPitch);
+                                  tts.setPitch(exactGenderMatch ? 1.0f : fallbackPitch);
                                   tts.setSpeechRate(exactGenderMatch ? 1.0f : 0.95f);
                               } else {
-                                  tts.setPitch(exactGenderMatch ? 1.04f : fallbackPitch);
+                                  tts.setPitch(exactGenderMatch ? 1.0f : fallbackPitch);
                                   tts.setSpeechRate(1.0f);
                               }
 
