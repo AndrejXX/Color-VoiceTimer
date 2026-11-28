@@ -1,0 +1,305 @@
+name: Build Voice Timer Android APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-android-apk:
+    name: Build APK (Capacitor)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 17 JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Cache Gradle packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('package.json') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Prepare webDir (www) and validate JS syntax
+        run: |
+          mkdir -p www
+          cp index.html www/index.html
+          if [ -f "manifest.json" ]; then
+            cp manifest.json www/manifest.json
+          fi
+          python3 - << 'PY'
+          import re, subprocess
+          with open("www/index.html", "r", encoding="utf-8") as f:
+              html = f.read()
+          if "</html>" not in html.lower():
+              raise RuntimeError("ERROR: index.html is incomplete (missing </html>)!")
+          scripts = re.findall(r"<script[^>]*>([\s\S]*?)</script>", html, flags=re.IGNORECASE)
+          with open("/tmp/check_voice_timer.js", "w", encoding="utf-8") as jf:
+              jf.write("\n".join(scripts))
+          res = subprocess.run(["node", "--check", "/tmp/check_voice_timer.js"], capture_output=True, text=True)
+          if res.returncode != 0:
+              raise RuntimeError(f"JavaScript syntax error:\n{res.stderr}")
+          PY
+
+      - name: Install NPM packages
+        run: npm install
+
+      - name: Generate Android project and sync web assets
+        run: |
+          npx cap add android
+          npx cap sync android
+
+      - name: Add native Android TTS and Keep-Screen-On bridge in MainActivity
+        run: |
+          JAVA_DIR="android/app/src/main/java/hr/voicetimer/hud"
+          mkdir -p "$JAVA_DIR"
+          cat << 'EOF' > "$JAVA_DIR/MainActivity.java"
+          package hr.voicetimer.hud;
+
+          import android.os.Bundle;
+          import android.speech.tts.TextToSpeech;
+          import android.speech.tts.UtteranceProgressListener;
+          import android.view.WindowManager;
+          import android.webkit.JavascriptInterface;
+          import com.getcapacitor.BridgeActivity;
+          import java.util.Locale;
+
+          public class MainActivity extends BridgeActivity {
+              private TextToSpeech tts;
+              private boolean ttsReady = false;
+
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+
+                  tts = new TextToSpeech(this, status -> {
+                      if (status == TextToSpeech.SUCCESS) {
+                          ttsReady = true;
+                          tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                              @Override
+                              public void onStart(String utteranceId) {
+                                  notifyTtsState(true);
+                              }
+
+                              @Override
+                              public void onDone(String utteranceId) {
+                                  notifyTtsState(false);
+                              }
+
+                              @Override
+                              public void onError(String utteranceId) {
+                                  notifyTtsState(false);
+                              }
+
+                              @Override
+                              public void onError(String utteranceId, int errorCode) {
+                                  notifyTtsState(false);
+                              }
+                          });
+                      }
+                  });
+
+                  if (this.bridge != null && this.bridge.getWebView() != null) {
+                      this.bridge.getWebView().addJavascriptInterface(new NativeBridge(), "AndroidNative");
+                  }
+              }
+
+              public class NativeBridge {
+                  @JavascriptInterface
+                  public void speak(final String text, final String langTag, final float pitch) {
+                      runOnUiThread(() -> {
+                          if (tts != null && ttsReady) {
+                              Locale locale = Locale.forLanguageTag(langTag);
+                              tts.setLanguage(locale);
+                              tts.setPitch(pitch);
+                              tts.setSpeechRate(1.0f);
+                              tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "vt_" + System.currentTimeMillis());
+                          }
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void stopSpeech() {
+                      runOnUiThread(() -> {
+                          if (tts != null) {
+                              tts.stop();
+                          }
+                          notifyTtsState(false);
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void setKeepScreenOn(final boolean keepOn) {
+                      runOnUiThread(() -> {
+                          if (keepOn) {
+                              getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                          } else {
+                              getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                          }
+                      });
+                  }
+              }
+
+              private void notifyTtsState(boolean speaking) {
+                  if (this.bridge != null && this.bridge.getWebView() != null) {
+                      String js = "if (window.onNativeTtsState) { window.onNativeTtsState(" + speaking + "); }";
+                      this.bridge.getWebView().post(() -> this.bridge.getWebView().evaluateJavascript(js, null));
+                  }
+              }
+
+              @Override
+              public void onDestroy() {
+                  if (tts != null) {
+                      tts.stop();
+                      tts.shutdown();
+                  }
+                  super.onDestroy();
+              }
+          }
+          EOF
+
+      - name: Integrate Voice Timer HUD app icon into Android APK resources
+        run: |
+          sudo apt-get update && sudo apt-get install -y librsvg2-bin
+
+          cat << 'EOF' > /tmp/vt_icon_full.svg
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+            <rect width="512" height="512" fill="#05070b"/>
+            <rect x="212" y="54" width="88" height="26" rx="13" fill="#34d399"/>
+            <line x1="256" y1="80" x2="256" y2="110" stroke="#34d399" stroke-width="16"/>
+            <circle cx="256" cy="278" r="168" fill="none" stroke="#34d399" stroke-width="20"/>
+            <circle cx="256" cy="278" r="130" fill="none" stroke="#38bdf8" stroke-width="9" stroke-dasharray="18 14"/>
+            <line x1="256" y1="118" x2="256" y2="146" stroke="#34d399" stroke-width="10" stroke-linecap="round"/>
+            <line x1="256" y1="410" x2="256" y2="438" stroke="#34d399" stroke-width="10" stroke-linecap="round"/>
+            <line x1="96" y1="278" x2="124" y2="278" stroke="#34d399" stroke-width="10" stroke-linecap="round"/>
+            <line x1="388" y1="278" x2="416" y2="278" stroke="#34d399" stroke-width="10" stroke-linecap="round"/>
+            <line x1="256" y1="278" x2="256" y2="182" stroke="#ffffff" stroke-width="18" stroke-linecap="round"/>
+            <line x1="256" y1="278" x2="326" y2="318" stroke="#34d399" stroke-width="14" stroke-linecap="round"/>
+            <circle cx="256" cy="278" r="20" fill="#34d399"/>
+          </svg>
+          EOF
+
+          cat << 'EOF' > /tmp/vt_icon_fg.svg
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+            <g transform="translate(256,256) scale(0.68) translate(-256,-256)">
+              <rect x="212" y="54" width="88" height="26" rx="13" fill="#34d399"/>
+              <line x1="256" y1="80" x2="256" y2="110" stroke="#34d399" stroke-width="16"/>
+              <circle cx="256" cy="278" r="168" fill="none" stroke="#34d399" stroke-width="22"/>
+              <circle cx="256" cy="278" r="130" fill="none" stroke="#38bdf8" stroke-width="10" stroke-dasharray="18 14"/>
+              <line x1="256" y1="118" x2="256" y2="146" stroke="#34d399" stroke-width="11" stroke-linecap="round"/>
+              <line x1="256" y1="410" x2="256" y2="438" stroke="#34d399" stroke-width="11" stroke-linecap="round"/>
+              <line x1="96" y1="278" x2="124" y2="278" stroke="#34d399" stroke-width="11" stroke-linecap="round"/>
+              <line x1="388" y1="278" x2="416" y2="278" stroke="#34d399" stroke-width="11" stroke-linecap="round"/>
+              <line x1="256" y1="278" x2="256" y2="182" stroke="#ffffff" stroke-width="18" stroke-linecap="round"/>
+              <line x1="256" y1="278" x2="326" y2="318" stroke="#34d399" stroke-width="15" stroke-linecap="round"/>
+              <circle cx="256" cy="278" r="20" fill="#34d399"/>
+            </g>
+          </svg>
+          EOF
+
+          RES_DIR="android/app/src/main/res"
+          rm -f "$RES_DIR"/drawable*/ic_launcher*
+
+          rsvg-convert -w 48 -h 48 /tmp/vt_icon_full.svg -o "$RES_DIR/mipmap-mdpi/ic_launcher.png"
+          rsvg-convert -w 72 -h 72 /tmp/vt_icon_full.svg -o "$RES_DIR/mipmap-hdpi/ic_launcher.png"
+          rsvg-convert -w 96 -h 96 /tmp/vt_icon_full.svg -o "$RES_DIR/mipmap-xhdpi/ic_launcher.png"
+          rsvg-convert -w 144 -h 144 /tmp/vt_icon_full.svg -o "$RES_DIR/mipmap-xxhdpi/ic_launcher.png"
+          rsvg-convert -w 192 -h 192 /tmp/vt_icon_full.svg -o "$RES_DIR/mipmap-xxxhdpi/ic_launcher.png"
+
+          for dir in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
+            cp "$RES_DIR/$dir/ic_launcher.png" "$RES_DIR/$dir/ic_launcher_round.png"
+          done
+
+          rsvg-convert -w 108 -h 108 /tmp/vt_icon_fg.svg -o "$RES_DIR/mipmap-mdpi/ic_launcher_foreground.png"
+          rsvg-convert -w 162 -h 162 /tmp/vt_icon_fg.svg -o "$RES_DIR/mipmap-hdpi/ic_launcher_foreground.png"
+          rsvg-convert -w 216 -h 216 /tmp/vt_icon_fg.svg -o "$RES_DIR/mipmap-xhdpi/ic_launcher_foreground.png"
+          rsvg-convert -w 324 -h 324 /tmp/vt_icon_fg.svg -o "$RES_DIR/mipmap-xxhdpi/ic_launcher_foreground.png"
+          rsvg-convert -w 432 -h 432 /tmp/vt_icon_fg.svg -o "$RES_DIR/mipmap-xxxhdpi/ic_launcher_foreground.png"
+
+          mkdir -p "$RES_DIR/values" "$RES_DIR/mipmap-anydpi-v26"
+          printf '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#05070b</color>\n</resources>\n' > "$RES_DIR/values/ic_launcher_background.xml"
+          printf '<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@color/ic_launcher_background"/>\n    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>\n    <monochrome android:drawable="@mipmap/ic_launcher_foreground"/>\n</adaptive-icon>\n' > "$RES_DIR/mipmap-anydpi-v26/ic_launcher.xml"
+          cp "$RES_DIR/mipmap-anydpi-v26/ic_launcher.xml" "$RES_DIR/mipmap-anydpi-v26/ic_launcher_round.xml"
+
+      - name: Configure Google Maven Central mirror (prevent HTTP 429)
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat << 'EOF' > ~/.gradle/init.d/maven-central-mirror.gradle
+          def mirrorUrl = "https://maven-central.storage-download.googleapis.com/maven2/"
+          def centralUrl = "https://repo.maven.apache.org/maven2/"
+
+          def patchRepos = { RepositoryHandler repos ->
+              boolean replaced = false
+              new ArrayList(repos).each { ArtifactRepository repo ->
+                  if (repo instanceof MavenArtifactRepository) {
+                      def u = repo.url?.toString()
+                      if (u != null && (u.startsWith("https://repo.maven.apache.org/maven2") || u.startsWith("https://repo1.maven.org/maven2"))) {
+                          repo.setUrl(mirrorUrl)
+                          replaced = true
+                      }
+                  }
+              }
+              if (replaced) {
+                  boolean hasCentral = repos.any {
+                      it instanceof MavenArtifactRepository && it.url?.toString()?.startsWith("https://repo.maven.apache.org/maven2")
+                  }
+                  if (!hasCentral) {
+                      repos.maven { url = centralUrl }
+                  }
+              }
+          }
+
+          gradle.beforeSettings { Settings settings ->
+              patchRepos(settings.pluginManagement.repositories)
+              patchRepos(settings.dependencyResolutionManagement.repositories)
+          }
+
+          gradle.settingsEvaluated { Settings settings ->
+              patchRepos(settings.pluginManagement.repositories)
+              patchRepos(settings.dependencyResolutionManagement.repositories)
+          }
+
+          gradle.beforeProject { Project p ->
+              patchRepos(p.buildscript.repositories)
+              patchRepos(p.repositories)
+          }
+
+          gradle.afterProject { Project p ->
+              patchRepos(p.buildscript.repositories)
+              patchRepos(p.repositories)
+          }
+          EOF
+
+      - name: Compile Android Debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Voice-Timer-HUD-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
