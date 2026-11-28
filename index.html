@@ -5,13 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#05070b" />
   <meta name="color-scheme" content="dark" />
-  <title>Voice Timer // Tactical HUD</title>
+  <title>Voice Timer</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%2305070b'/%3E%3Crect x='216' y='52' width='80' height='26' rx='13' fill='%2334d399'/%3E%3Cline x1='256' y1='78' x2='256' y2='106' stroke='%2334d399' stroke-width='16'/%3E%3Ccircle cx='256' cy='276' r='164' fill='none' stroke='%2334d399' stroke-width='20'/%3E%3Ccircle cx='256' cy='276' r='126' fill='none' stroke='%2338bdf8' stroke-width='9' stroke-dasharray='16 14'/%3E%3Cline x1='256' y1='276' x2='256' y2='184' stroke='%23ffffff' stroke-width='16' stroke-linecap='round'/%3E%3Cline x1='256' y1='276' x2='322' y2='314' stroke='%2334d399' stroke-width='14' stroke-linecap='round'/%3E%3Ccircle cx='256' cy='276' r='18' fill='%2334d399'/%3E%3C/svg%3E" />
   <style>
-    /* =========================================================================
-       6 DARK COLOR THEMES (Mint, Crimson, Cobalt, Amber, Violet, Lime)
-       ========================================================================= */
     :root,
     [data-theme="mint"] {
       --bg: #05070b;
@@ -201,7 +198,6 @@
       overflow: hidden;
     }
 
-    /* Top Header */
     .top-header {
       display: flex;
       align-items: center;
@@ -232,7 +228,6 @@
       gap: 6px;
     }
 
-    /* Single Theme Rotator Button */
     .theme-rotate-btn {
       height: 28px;
       padding: 0 11px;
@@ -289,7 +284,6 @@
       box-shadow: 0 0 12px var(--primary-glow);
     }
 
-    /* Main HUD Shell Card */
     .hud-shell {
       position: relative;
       flex: 1 1 auto;
@@ -331,7 +325,6 @@
       border-top-right-radius: 18px;
     }
 
-    /* Full-Width Mode Tabs Row */
     .mode-tabs {
       width: 100%;
       display: grid;
@@ -361,7 +354,6 @@
       box-shadow: 0 2px 10px var(--primary-glow);
     }
 
-    /* Countdown Duration Editor */
     .duration-editor {
       background: var(--input-bg);
       border: 1px solid var(--border);
@@ -475,9 +467,6 @@
       border-color: var(--primary);
     }
 
-    /* =========================================================================
-       CLEAN, BALANCED CENTRAL TACTICAL HUD GAUGE (ZERO RING OVERLAP)
-       ========================================================================= */
     .gauge-section {
       position: relative;
       flex: 1 1 auto;
@@ -491,3 +480,986 @@
     }
 
     .gauge-box {
+      position: relative;
+      width: var(--dial-size, 240px);
+      height: var(--dial-size, 240px);
+      max-width: 100%;
+      max-height: 100%;
+      aspect-ratio: 1 / 1;
+      display: grid;
+      place-items: center;
+      flex-shrink: 1;
+    }
+
+    .gauge-svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .spin-hud-ring {
+      transform-origin: 180px 180px;
+      animation: hudRotate 36s linear infinite;
+      animation-play-state: paused;
+    }
+
+    .spin-hud-ring.running {
+      animation-play-state: running;
+    }
+
+    @keyframes hudRotate {
+      100% { transform: rotate(360deg); }
+    }
+
+    .gauge-center-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+      text-align: center;
+      padding: 12px;
+    }
+
+    .gauge-mode-caption {
+      font-size: clamp(8.5px, calc(var(--dial-size, 240px) * 0.038), 11px);
+      font-weight: 800;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+
+    .gauge-time-readout {
+      font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+      font-weight: 900;
+      line-height: 1;
+      letter-spacing: -0.02em;
+      display: inline-flex;
+      align-items: baseline;
+      justify-content: center;
+      color: var(--text);
+    }
+
+    .time-main-digits {
+      font-size: clamp(1.65rem, calc(var(--dial-size, 240px) * 0.145), 3.1rem);
+      color: var(--text);
+    }
+
+    .time-main-digits.compact {
+      font-size: clamp(1.45rem, calc(var(--dial-size, 240px) * 0.122), 2.6rem);
+    }
+
+    .time-centis-digits {
+      font-size: clamp(1.05rem, calc(var(--dial-size, 240px) * 0.088), 1.9rem);
+      color: var(--text);
+      margin-left: 1px;
+    }
+
+    .gauge-sub-caption {
+      font-size: clamp(9.5px, calc(var(--dial-size, 240px) * 0.044), 12px);
+      font-weight: 700;
+      color: var(--muted);
+      margin-top: 6px;
+    }
+
+    .led-strip {
+      width: 100%;
+      max-width: 340px;
+      display: grid;
+      grid-template-columns: repeat(10, 1fr);
+      gap: 4px;
+      margin-top: 6px;
+      padding: 0 6px;
+      flex-shrink: 0;
+    }
+
+    .led-seg {
+      height: 6px;
+      border-radius: 999px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      transition: background 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .led-seg.lit-secondary {
+      background: var(--secondary);
+      border-color: var(--secondary);
+      box-shadow: 0 0 6px var(--secondary-dim);
+    }
+
+    .led-seg.lit-primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      box-shadow: 0 0 6px var(--primary-glow);
+    }
+
+    .settings-card {
+      position: relative;
+      z-index: 2;
+      background: var(--input-bg);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 7px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-height: 26px;
+    }
+
+    .setting-name {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-soft);
+      white-space: nowrap;
+    }
+
+    .seg-group {
+      display: inline-flex;
+      align-items: center;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 2px;
+    }
+
+    .seg-btn {
+      height: 22px;
+      padding: 0 10px;
+      border: none;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--text-soft);
+      font-size: 10.5px;
+      font-weight: 800;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.14s ease;
+    }
+
+    .seg-btn.active-primary {
+      background: var(--primary);
+      color: var(--on-primary);
+      box-shadow: 0 2px 8px var(--primary-glow);
+    }
+
+    .seg-btn.active-secondary {
+      background: var(--secondary);
+      color: var(--on-secondary);
+    }
+
+    .wake-switch {
+      position: relative;
+      width: 40px;
+      height: 22px;
+      border-radius: 999px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border-strong);
+      cursor: pointer;
+      transition: background 0.18s ease;
+      flex-shrink: 0;
+    }
+
+    .wake-switch.on {
+      background: var(--secondary);
+      border-color: var(--secondary);
+    }
+
+    .wake-knob {
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #ffffff;
+      transition: transform 0.18s ease;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+    }
+
+    .wake-switch.on .wake-knob {
+      transform: translateX(18px);
+    }
+
+    .bottom-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .btn-main-start {
+      width: 100%;
+      height: 40px;
+      border: none;
+      border-radius: 999px;
+      background: var(--primary);
+      color: var(--on-primary);
+      font-size: 14.5px;
+      font-weight: 900;
+      letter-spacing: 0.02em;
+      cursor: pointer;
+      box-shadow: 0 3px 14px var(--primary-glow);
+      transition: transform 0.12s ease;
+    }
+
+    .btn-main-start:active {
+      transform: scale(0.97);
+    }
+
+    .btn-sub-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .btn-sub {
+      height: 35px;
+      border-radius: 999px;
+      background: var(--input-bg);
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 800;
+      cursor: pointer;
+      transition: transform 0.12s ease;
+    }
+
+    .btn-sub:active {
+      transform: scale(0.96);
+    }
+
+    .toast-pill {
+      position: fixed;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%) translateY(14px);
+      background: var(--surface);
+      border: 1px solid var(--primary);
+      color: var(--text);
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 800;
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.2s ease;
+      z-index: 90;
+      box-shadow: 0 6px 22px rgba(0, 0, 0, 0.65);
+      white-space: nowrap;
+    }
+
+    .toast-pill.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
+</head>
+<body>
+  <div class="app-wrap" id="appWrap">
+    <header class="top-header" id="topHeader">
+      <div class="app-title">
+        <span>Voice Timer</span>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="13" r="8"></circle>
+          <path d="M12 9v4l2.5 1.5"></path>
+          <path d="M9 2h6"></path>
+          <path d="M12 2v3"></path>
+        </svg>
+      </div>
+
+      <div class="header-right">
+        <button type="button" class="theme-rotate-btn" onclick="cycleTheme()" title="Rotate color theme (Shortcut: T)" aria-label="Rotate color theme">
+          <span class="theme-dot-swatch"></span>
+          <span id="activeThemeName">Mint</span>
+          <span class="theme-cycle-icon">↻</span>
+        </button>
+        <div class="voice-status-pill" id="voiceStatusPill">Voice Ready</div>
+      </div>
+    </header>
+
+    <main class="hud-shell" id="hudShell">
+      <div class="mode-tabs" id="modeTabs">
+        <button type="button" class="mode-tab active" id="tabCountdown" onclick="switchMode('countdown')">Countdown</button>
+        <button type="button" class="mode-tab" id="tabStopwatch" onclick="switchMode('stopwatch')">Stopwatch</button>
+      </div>
+
+      <div class="duration-editor" id="durationEditor">
+        <div class="duration-top">
+          <div>
+            <div class="duration-label">Duration (manual MM:SS)</div>
+            <div class="mmss-inputs">
+              <input type="number" class="time-box" id="minInput" min="0" max="999" value="5" onchange="applyManualDuration()" />
+              <span class="time-colon">:</span>
+              <input type="number" class="time-box" id="secInput" min="0" max="59" value="00" onchange="applyManualDuration()" />
+            </div>
+          </div>
+          <div class="pm-buttons">
+            <button type="button" class="pm-btn plus" onclick="adjustMinutes(1)" aria-label="Add 1 minute">+</button>
+            <button type="button" class="pm-btn minus" onclick="adjustMinutes(-1)" aria-label="Subtract 1 minute">−</button>
+          </div>
+        </div>
+
+        <div class="quick-pills-row">
+          <button type="button" class="q-pill" onclick="setZeroDuration()">0</button>
+          <button type="button" class="q-pill" onclick="adjustMinutes(1)">+1 min</button>
+          <button type="button" class="q-pill" onclick="adjustMinutes(5)">+5 min</button>
+          <button type="button" class="q-pill" onclick="adjustMinutes(10)">+10 min</button>
+        </div>
+      </div>
+
+      <section class="gauge-section" id="gaugeSection">
+        <div class="gauge-box" id="gaugeBox">
+          <svg class="gauge-svg" viewBox="0 0 360 360" id="hudGaugeSvg">
+            <defs>
+              <filter id="subtleHudGlow" x="-20%" y="-20%" width="140%" height="140%">
+                <feGaussianBlur stdDeviation="2.2" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+            </defs>
+
+            <circle cx="180" cy="180" r="176" fill="none" stroke="var(--border-strong)" stroke-width="1" />
+
+            <g stroke="var(--border)" stroke-width="0.9" stroke-opacity="0.65">
+              <line x1="64" y1="180" x2="296" y2="180" />
+              <line x1="180" y1="64" x2="180" y2="296" />
+            </g>
+
+            <g id="hudScaleGroup"></g>
+
+            <circle cx="180" cy="180" r="137" fill="none" stroke="var(--primary-dim)" stroke-width="6" />
+
+            <circle id="hudProgressArc" cx="180" cy="180" r="137" fill="none"
+                    stroke="var(--primary)" stroke-width="6" stroke-linecap="round"
+                    filter="url(#subtleHudGlow)"
+                    transform="rotate(-90 180 180)" />
+
+            <circle id="hudProgressHead" cx="180" cy="43" r="4.5"
+                    fill="var(--primary)" filter="url(#subtleHudGlow)" />
+
+            <circle id="spinHudRing" class="spin-hud-ring" cx="180" cy="180" r="125"
+                    fill="none" stroke="var(--secondary)" stroke-opacity="0.4" stroke-width="1.2"
+                    stroke-dasharray="2 6 14 6" />
+
+            <circle cx="180" cy="180" r="120" fill="var(--dial-core)" stroke="var(--border)" stroke-width="1" />
+          </svg>
+
+          <div class="gauge-center-overlay">
+            <div class="gauge-mode-caption" id="gaugeModeCaption">TIME REMAINING</div>
+            <div class="gauge-time-readout">
+              <span class="time-main-digits" id="gaugeMainDigits">05:00</span><span class="time-centis-digits" id="gaugeCentisDigits">.00</span>
+            </div>
+            <div class="gauge-sub-caption" id="gaugeSubCaption">Next alert: 04:00</div>
+          </div>
+        </div>
+
+        <div class="led-strip" id="ledStrip"></div>
+      </section>
+
+      <section class="settings-card" id="settingsCard">
+        <div class="setting-row">
+          <span class="setting-name">Announce</span>
+          <div class="seg-group">
+            <button type="button" class="seg-btn" data-interval="30" onclick="setAnnounceInterval(30)">0:30</button>
+            <button type="button" class="seg-btn active-primary" data-interval="60" onclick="setAnnounceInterval(60)">1:00</button>
+            <button type="button" class="seg-btn" data-interval="300" onclick="setAnnounceInterval(300)">5:00</button>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <span class="setting-name">Language</span>
+          <div class="seg-group">
+            <button type="button" class="seg-btn active-secondary" data-lang="hr" onclick="setVoiceLang('hr')">Croatian</button>
+            <button type="button" class="seg-btn" data-lang="en" onclick="setVoiceLang('en')">English</button>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <span class="setting-name">Voice</span>
+          <div class="seg-group">
+            <button type="button" class="seg-btn active-primary" data-gender="female" onclick="setVoiceGender('female')">Female</button>
+            <button type="button" class="seg-btn" data-gender="male" onclick="setVoiceGender('male')">Male</button>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <span class="setting-name">Keep Screen On</span>
+          <button type="button" class="wake-switch on" id="wakeSwitch" onclick="toggleWakeLock()" aria-label="Keep Screen On">
+            <span class="wake-knob"></span>
+          </button>
+        </div>
+      </section>
+
+      <div class="bottom-actions" id="bottomActions">
+        <button type="button" class="btn-main-start" id="mainStartBtn" onclick="toggleStartPause()">Start</button>
+        <div class="btn-sub-row">
+          <button type="button" class="btn-sub" onclick="resetTimer()">Reset</button>
+          <button type="button" class="btn-sub" onclick="testVoiceAnnouncement()">Test Voice</button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <div class="toast-pill" id="toastPill"></div>
+
+  <script>
+    const THEMES = [
+      { id: 'mint',    name: 'Mint',    meta: '#05070b' },
+      { id: 'crimson', name: 'Crimson', meta: '#09090d' },
+      { id: 'cobalt',  name: 'Cobalt',  meta: '#05070b' },
+      { id: 'amber',   name: 'Amber',   meta: '#07070c' },
+      { id: 'violet',  name: 'Violet',  meta: '#090611' },
+      { id: 'lime',    name: 'Lime',    meta: '#060a09' }
+    ];
+
+    const STORAGE_THEME_KEY = 'voice_timer_selected_theme_v3';
+    let currentThemeId = localStorage.getItem(STORAGE_THEME_KEY) || 'mint';
+
+    function applyTheme(themeId) {
+      const found = THEMES.find(t => t.id === themeId) || THEMES[0];
+      currentThemeId = found.id;
+      document.documentElement.setAttribute('data-theme', found.id);
+      localStorage.setItem(STORAGE_THEME_KEY, found.id);
+      document.getElementById('activeThemeName').textContent = found.name;
+
+      const metaTheme = document.querySelector('meta[name="theme-color"]');
+      if (metaTheme) metaTheme.setAttribute('content', found.meta);
+
+      updateDisplay();
+    }
+
+    function cycleTheme() {
+      const idx = THEMES.findIndex(t => t.id === currentThemeId);
+      const next = THEMES[(idx + 1) % THEMES.length];
+      applyTheme(next.id);
+      showToast(`Theme: ${next.name}`);
+    }
+
+    function fitDialToViewport() {
+      const gaugeSection = document.getElementById('gaugeSection');
+      const gaugeBox = document.getElementById('gaugeBox');
+      const ledStrip = document.getElementById('ledStrip');
+      if (!gaugeSection || !gaugeBox) return;
+
+      gaugeBox.style.width = '0px';
+      gaugeBox.style.height = '0px';
+
+      const sectionRect = gaugeSection.getBoundingClientRect();
+      const ledH = ledStrip ? (ledStrip.offsetHeight + 7) : 13;
+      const availH = Math.max(160, sectionRect.height - ledH);
+      const availW = Math.max(160, sectionRect.width - 8);
+
+      const finalSize = Math.floor(Math.min(availH, availW, 390));
+      gaugeBox.style.width = `${finalSize}px`;
+      gaugeBox.style.height = `${finalSize}px`;
+      gaugeBox.style.setProperty('--dial-size', `${finalSize}px`);
+    }
+
+    window.addEventListener('resize', fitDialToViewport);
+    window.addEventListener('orientationchange', () => setTimeout(fitDialToViewport, 120));
+
+    const ARC_RADIUS = 137;
+    const ARC_CIRCUMFERENCE = 2 * Math.PI * ARC_RADIUS;
+
+    function buildHudScale() {
+      const group = document.getElementById('hudScaleGroup');
+      const cx = 180;
+      const cy = 180;
+      let parts = [];
+
+      for (let i = 0; i < 60; i++) {
+        const deg = i * 6;
+        const rad = (deg - 90) * (Math.PI / 180);
+        const isMajor = (i % 5 === 0);
+        const rInner = isMajor ? 163 : 167;
+        const rOuter = 173;
+
+        const x1 = (cx + rInner * Math.cos(rad)).toFixed(2);
+        const y1 = (cy + rInner * Math.sin(rad)).toFixed(2);
+        const x2 = (cx + rOuter * Math.cos(rad)).toFixed(2);
+        const y2 = (cy + rOuter * Math.sin(rad)).toFixed(2);
+
+        const strokeAttr = isMajor ? 'var(--primary)' : 'var(--muted)';
+        const opacityAttr = isMajor ? '0.85' : '0.32';
+        const widthAttr = isMajor ? '1.8' : '1';
+
+        parts.push(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${strokeAttr}" stroke-opacity="${opacityAttr}" stroke-width="${widthAttr}" />`);
+
+        if (isMajor) {
+          const rText = 152;
+          const tx = (cx + rText * Math.cos(rad)).toFixed(2);
+          const ty = (cy + rText * Math.sin(rad)).toFixed(2);
+          parts.push(
+            `<text x="${tx}" y="${ty}" fill="var(--muted)" fill-opacity="0.82" font-family="monospace" font-size="8.5" font-weight="700" text-anchor="middle" dominant-baseline="central">${deg}</text>`
+          );
+        }
+      }
+
+      group.innerHTML = parts.join('');
+    }
+
+    function buildLedStrip() {
+      const strip = document.getElementById('ledStrip');
+      strip.innerHTML = '';
+      for (let i = 0; i < 10; i++) {
+        const seg = document.createElement('div');
+        seg.className = 'led-seg';
+        strip.appendChild(seg);
+      }
+    }
+
+    let mode = 'countdown';
+    let isRunning = false;
+    let totalDurationMs = 5 * 60 * 1000;
+    let remainingMs = 5 * 60 * 1000;
+    let elapsedMs = 0;
+
+    let announceIntervalSec = 60;
+    let voiceLang = 'hr';
+    let voiceGender = 'female';
+    let keepScreenAwake = true;
+    let wakeLockObj = null;
+
+    let lastFrameTime = null;
+    let rafId = null;
+    let lastAnnouncedBucket = null;
+
+    function formatTimeParts(ms) {
+      const safe = Math.max(0, Math.floor(ms));
+      const totalSec = Math.floor(safe / 1000);
+      const centis = Math.floor((safe % 1000) / 10);
+      const mins = Math.floor(totalSec / 60);
+      const secs = totalSec % 60;
+      const pad = n => String(n).padStart(2, '0');
+      return {
+        main: `${pad(mins)}:${pad(secs)}`,
+        centis: `.${pad(centis)}`,
+        isLong: mins >= 100
+      };
+    }
+
+    function formatShortMMSS(totalSec) {
+      const safe = Math.max(0, Math.floor(totalSec));
+      const m = Math.floor(safe / 60);
+      const s = safe % 60;
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+
+    function getNextAnnouncementLabel() {
+      if (mode === 'countdown') {
+        const remSec = Math.ceil(remainingMs / 1000);
+        if (remSec <= 0) return '00:00';
+        const remBucket = Math.floor((remSec - 1) / announceIntervalSec);
+        const nextMarkSec = remBucket * announceIntervalSec;
+        return formatShortMMSS(Math.max(0, nextMarkSec));
+      } else {
+        const elSec = Math.floor(elapsedMs / 1000);
+        const nextMarkSec = (Math.floor(elSec / announceIntervalSec) + 1) * announceIntervalSec;
+        return formatShortMMSS(nextMarkSec);
+      }
+    }
+
+    function updateDisplay() {
+      const currentMs = mode === 'countdown' ? remainingMs : elapsedMs;
+      const parts = formatTimeParts(currentMs);
+
+      const mainEl = document.getElementById('gaugeMainDigits');
+      const centisEl = document.getElementById('gaugeCentisDigits');
+      mainEl.textContent = parts.main;
+      mainEl.classList.toggle('compact', parts.isLong);
+      centisEl.textContent = parts.centis;
+
+      document.getElementById('gaugeModeCaption').textContent =
+        mode === 'countdown' ? 'TIME REMAINING' : 'STOPWATCH';
+      document.getElementById('gaugeSubCaption').textContent =
+        `Next alert: ${getNextAnnouncementLabel()}`;
+
+      let ratio = 0;
+      if (mode === 'countdown') {
+        ratio = totalDurationMs > 0 ? Math.max(0, Math.min(1, remainingMs / totalDurationMs)) : 0;
+      } else {
+        ratio = (elapsedMs % 60000) / 60000;
+      }
+
+      const arc = document.getElementById('hudProgressArc');
+      arc.setAttribute('stroke-dasharray', ARC_CIRCUMFERENCE.toFixed(2));
+      const dashOffset = ARC_CIRCUMFERENCE * (1 - ratio);
+      arc.setAttribute('stroke-dashoffset', dashOffset.toFixed(2));
+
+      const head = document.getElementById('hudProgressHead');
+      if (head) {
+        const angleRad = (-90 + ratio * 360) * (Math.PI / 180);
+        const hx = 180 + ARC_RADIUS * Math.cos(angleRad);
+        const hy = 180 + ARC_RADIUS * Math.sin(angleRad);
+        head.setAttribute('cx', hx.toFixed(2));
+        head.setAttribute('cy', hy.toFixed(2));
+        head.style.opacity = ratio > 0.005 ? '1' : '0';
+      }
+
+      const litCount = Math.round(ratio * 10);
+      const segs = document.querySelectorAll('#ledStrip .led-seg');
+      segs.forEach((seg, idx) => {
+        seg.classList.remove('lit-primary', 'lit-secondary');
+        if (idx < litCount) {
+          seg.classList.add(idx < 5 ? 'lit-secondary' : 'lit-primary');
+        }
+      });
+
+      const spinRing = document.getElementById('spinHudRing');
+      spinRing.classList.toggle('running', isRunning);
+      document.getElementById('mainStartBtn').textContent = isRunning ? 'Pause' : 'Start';
+    }
+
+    function setVoicePillSpeaking(isSpeaking) {
+      const pill = document.getElementById('voiceStatusPill');
+      if (!pill) return;
+      pill.textContent = isSpeaking ? 'Speaking...' : 'Voice Ready';
+      pill.classList.toggle('speaking', Boolean(isSpeaking));
+    }
+
+    window.onNativeTtsState = function(isSpeaking) {
+      setVoicePillSpeaking(isSpeaking);
+    };
+
+    function stopSpeech() {
+      if (window.AndroidNative && typeof window.AndroidNative.stopSpeech === 'function') {
+        try { window.AndroidNative.stopSpeech(); } catch (e) {}
+      }
+      if ('speechSynthesis' in window) {
+        try { window.speechSynthesis.cancel(); } catch (e) {}
+      }
+      setVoicePillSpeaking(false);
+    }
+
+    function speakText(text) {
+      const langTag = voiceLang === 'hr' ? 'hr-HR' : 'en-US';
+      const wantMale = voiceGender === 'male';
+      const fallbackPitch = wantMale ? 0.68 : 1.12;
+
+      if (window.AndroidNative && typeof window.AndroidNative.speak === 'function') {
+        try {
+          window.AndroidNative.speak(String(text), langTag, voiceGender, fallbackPitch);
+          return;
+        } catch (e) {}
+      }
+
+      if (!('speechSynthesis' in window)) {
+        showToast(text);
+        return;
+      }
+
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = langTag;
+
+      const voices = window.speechSynthesis.getVoices();
+      const langPrefix = voiceLang === 'hr' ? 'hr' : 'en';
+      const matchingVoices = voices.filter(v => v.lang && v.lang.toLowerCase().startsWith(langPrefix));
+
+      const femaleHints = ['female', 'woman', '-iob-', '-sfg-', '-tpf-', '-tpc-', '-gba-', '-gbc-', '-gbg-', '-hra-', '-hrc-', '-hrd-', 'zira', 'samantha', 'victoria', 'karen', 'ivana', 'lana', 'petra', 'gabrijela'];
+      const maleHints = ['male', 'man', '-iom-', '-iol-', '-tpd-', '-gbb-', '-gbd-', '-rjs-', '-hrb-', 'david', 'mark', 'daniel', 'alex', 'ivan', 'marko', 'srecko'];
+
+      let matchedExactGender = false;
+      if (matchingVoices.length > 0) {
+        const preferred = matchingVoices.find(v => {
+          const n = v.name.toLowerCase();
+          const isFem = femaleHints.some(h => n.includes(h));
+          const isMal = !isFem && maleHints.some(h => n.includes(h));
+          return wantMale ? isMal : isFem;
+        });
+
+        if (preferred) {
+          utter.voice = preferred;
+          matchedExactGender = true;
+        } else if (!wantMale && matchingVoices.length > 1) {
+          const nonMale = matchingVoices.find(v => !maleHints.some(h => v.name.toLowerCase().includes(h)));
+          utter.voice = nonMale || matchingVoices[0];
+          matchedExactGender = Boolean(nonMale);
+        } else {
+          utter.voice = matchingVoices[0];
+        }
+      }
+
+      if (wantMale) {
+        utter.pitch = matchedExactGender ? 1.0 : 0.68;
+        utter.rate = matchedExactGender ? 1.0 : 0.95;
+      } else {
+        utter.pitch = matchedExactGender ? 1.0 : 1.12;
+        utter.rate = 1.0;
+      }
+
+      utter.onstart = () => setVoicePillSpeaking(true);
+      utter.onend = () => setVoicePillSpeaking(false);
+      utter.onerror = () => setVoicePillSpeaking(false);
+
+      window.speechSynthesis.speak(utter);
+    }
+
+    function buildSpokenPhrase(secondsVal, isFinal = false) {
+      if (isFinal) {
+        return voiceLang === 'hr' ? 'Vrijeme je isteklo!' : 'Time is up!';
+      }
+      const mins = Math.floor(secondsVal / 60);
+      const secs = secondsVal % 60;
+
+      if (voiceLang === 'hr') {
+        if (mins > 0 && secs > 0) return `${mins} minuta i ${secs} sekundi`;
+        if (mins > 0) return mins === 1 ? '1 minuta' : `${mins} minuta`;
+        return `${secs} sekundi`;
+      } else {
+        if (mins > 0 && secs > 0) return `${mins} minutes and ${secs} seconds`;
+        if (mins > 0) return mins === 1 ? '1 minute' : `${mins} minutes`;
+        return `${secs} seconds`;
+      }
+    }
+
+    function testVoiceAnnouncement() {
+      const sample = voiceLang === 'hr'
+        ? 'Glasovna najava je spremna.'
+        : 'Voice announcement is ready.';
+      speakText(sample);
+      showToast(voiceLang === 'hr' ? 'Testing Croatian voice...' : 'Testing English voice...');
+    }
+
+    function loop(now) {
+      if (!isRunning) return;
+      if (lastFrameTime === null) lastFrameTime = now;
+      const dt = now - lastFrameTime;
+      lastFrameTime = now;
+
+      if (mode === 'countdown') {
+        remainingMs -= dt;
+
+        const remSec = Math.ceil(remainingMs / 1000);
+        if (remSec > 0 && remSec < Math.round(totalDurationMs / 1000) && remSec % announceIntervalSec === 0) {
+          if (lastAnnouncedBucket !== remSec) {
+            lastAnnouncedBucket = remSec;
+            speakText(buildSpokenPhrase(remSec, false));
+          }
+        }
+
+        if (remainingMs <= 0) {
+          remainingMs = 0;
+          isRunning = false;
+          document.body.classList.add('alarm-flash');
+          updateDisplay();
+          speakText(buildSpokenPhrase(0, true));
+          return;
+        }
+      } else {
+        elapsedMs += dt;
+        const elSec = Math.floor(elapsedMs / 1000);
+        if (elSec > 0 && elSec % announceIntervalSec === 0) {
+          if (lastAnnouncedBucket !== elSec) {
+            lastAnnouncedBucket = elSec;
+            speakText(buildSpokenPhrase(elSec, false));
+          }
+        }
+      }
+
+      updateDisplay();
+      rafId = requestAnimationFrame(loop);
+    }
+
+    function toggleStartPause() {
+      document.body.classList.remove('alarm-flash');
+
+      if (isRunning) {
+        isRunning = false;
+        if (rafId) cancelAnimationFrame(rafId);
+        lastFrameTime = null;
+        updateDisplay();
+        return;
+      }
+
+      if (mode === 'countdown') {
+        if (remainingMs <= 0) remainingMs = totalDurationMs;
+        if (totalDurationMs <= 0) {
+          showToast('Set duration greater than 00:00');
+          return;
+        }
+      }
+
+      isRunning = true;
+      lastFrameTime = performance.now();
+      applyWakeLockState();
+      updateDisplay();
+      rafId = requestAnimationFrame(loop);
+    }
+
+    function resetTimer() {
+      isRunning = false;
+      if (rafId) cancelAnimationFrame(rafId);
+      lastFrameTime = null;
+      lastAnnouncedBucket = null;
+      document.body.classList.remove('alarm-flash');
+      stopSpeech();
+
+      if (mode === 'countdown') {
+        remainingMs = totalDurationMs;
+      } else {
+        elapsedMs = 0;
+      }
+      updateDisplay();
+    }
+
+    function switchMode(newMode) {
+      if (mode === newMode) return;
+      isRunning = false;
+      if (rafId) cancelAnimationFrame(rafId);
+      lastFrameTime = null;
+      lastAnnouncedBucket = null;
+      document.body.classList.remove('alarm-flash');
+      mode = newMode;
+
+      document.getElementById('tabCountdown').classList.toggle('active', mode === 'countdown');
+      document.getElementById('tabStopwatch').classList.toggle('active', mode === 'stopwatch');
+      document.getElementById('durationEditor').style.display = mode === 'countdown' ? 'flex' : 'none';
+
+      updateDisplay();
+      fitDialToViewport();
+    }
+
+    function syncInputsFromTotal() {
+      const totalSec = Math.round(totalDurationMs / 1000);
+      const mins = Math.floor(totalSec / 60);
+      const secs = totalSec % 60;
+      document.getElementById('minInput').value = mins;
+      document.getElementById('secInput').value = String(secs).padStart(2, '0');
+    }
+
+    function applyManualDuration() {
+      let mins = parseInt(document.getElementById('minInput').value, 10) || 0;
+      let secs = parseInt(document.getElementById('secInput').value, 10) || 0;
+      mins = Math.max(0, Math.min(999, mins));
+      secs = Math.max(0, Math.min(59, secs));
+
+      totalDurationMs = (mins * 60 + secs) * 1000;
+      if (!isRunning) {
+        remainingMs = totalDurationMs;
+      }
+      syncInputsFromTotal();
+      updateDisplay();
+    }
+
+    function adjustMinutes(deltaMin) {
+      const nextMs = Math.max(0, totalDurationMs + deltaMin * 60 * 1000);
+      totalDurationMs = nextMs;
+      if (!isRunning) {
+        remainingMs = totalDurationMs;
+      } else {
+        remainingMs = Math.max(0, remainingMs + deltaMin * 60 * 1000);
+      }
+      syncInputsFromTotal();
+      updateDisplay();
+    }
+
+    function setZeroDuration() {
+      isRunning = false;
+      if (rafId) cancelAnimationFrame(rafId);
+      totalDurationMs = 0;
+      remainingMs = 0;
+      syncInputsFromTotal();
+      updateDisplay();
+    }
+
+    function setAnnounceInterval(sec) {
+      announceIntervalSec = sec;
+      lastAnnouncedBucket = null;
+      document.querySelectorAll('[data-interval]').forEach(btn => {
+        btn.classList.toggle('active-primary', Number(btn.getAttribute('data-interval')) === sec);
+      });
+      updateDisplay();
+    }
+
+    function setVoiceLang(lang) {
+      voiceLang = lang;
+      document.querySelectorAll('[data-lang]').forEach(btn => {
+        btn.classList.toggle('active-secondary', btn.getAttribute('data-lang') === lang);
+      });
+    }
+
+    function setVoiceGender(gender) {
+      voiceGender = gender;
+      document.querySelectorAll('[data-gender]').forEach(btn => {
+        btn.classList.toggle('active-primary', btn.getAttribute('data-gender') === gender);
+      });
+    }
+
+    async function applyWakeLockState() {
+      if (window.AndroidNative && typeof window.AndroidNative.setKeepScreenOn === 'function') {
+        try { window.AndroidNative.setKeepScreenOn(Boolean(keepScreenAwake)); } catch (e) {}
+      }
+      if ('wakeLock' in navigator) {
+        if (keepScreenAwake) {
+          try { wakeLockObj = await navigator.wakeLock.request('screen'); } catch (e) {}
+        } else if (wakeLockObj) {
+          wakeLockObj.release().catch(() => {});
+          wakeLockObj = null;
+        }
+      }
+    }
+
+    function toggleWakeLock() {
+      keepScreenAwake = !keepScreenAwake;
+      const sw = document.getElementById('wakeSwitch');
+      sw.classList.toggle('on', keepScreenAwake);
+      applyWakeLockState();
+      showToast(keepScreenAwake ? 'Screen will stay awake' : 'Auto-lock enabled');
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toastPill');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(el._timer);
+      el._timer = setTimeout(() => el.classList.remove('show'), 2100);
+    }
+
+    document.addEventListener('keydown', (e) => {
+      const tag = document.activeElement ? document.activeElement.tagName : '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA') {
+        if (e.key === 'Escape') document.activeElement.blur();
+        return;
+      }
+      if (e.code === 'Space') {
+        e.preventDefault();
+        toggleStartPause();
+      } else if (e.key === 'r' || e.key === 'R') {
+        e.preventDefault();
+        resetTimer();
+      } else if (e.key === 't' || e.key === 'T') {
+        e.preventDefault();
+        cycleTheme();
+      }
+    });
+
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
+    }
+
+    buildHudScale();
+    buildLedStrip();
+    applyTheme(currentThemeId);
+    syncInputsFromTotal();
+    updateDisplay();
+    applyWakeLockState();
+    requestAnimationFrame(fitDialToViewport);
+    setTimeout(fitDialToViewport, 80);
+  </script>
+</body>
+</html>
