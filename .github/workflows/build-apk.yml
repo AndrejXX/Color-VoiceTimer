@@ -69,7 +69,7 @@ jobs:
           npx cap add android
           npx cap sync android
 
-      - name: Add native Android TTS and Keep-Screen-On bridge in MainActivity
+      - name: Add native Android TTS (Male/Female voice selection) and Keep-Screen-On bridge in MainActivity
         run: |
           JAVA_DIR="android/app/src/main/java/hr/voicetimer/hud"
           mkdir -p "$JAVA_DIR"
@@ -79,10 +79,15 @@ jobs:
           import android.os.Bundle;
           import android.speech.tts.TextToSpeech;
           import android.speech.tts.UtteranceProgressListener;
+          import android.speech.tts.Voice;
           import android.view.WindowManager;
           import android.webkit.JavascriptInterface;
           import com.getcapacitor.BridgeActivity;
+          import java.util.ArrayList;
+          import java.util.Collections;
+          import java.util.List;
           import java.util.Locale;
+          import java.util.Set;
 
           public class MainActivity extends BridgeActivity {
               private TextToSpeech tts;
@@ -125,15 +130,101 @@ jobs:
                   }
               }
 
+              private boolean containsAny(String str, String[] tokens) {
+                  for (String t : tokens) {
+                      if (str.contains(t)) return true;
+                  }
+                  return false;
+              }
+
+              private boolean selectVoiceForGender(Locale locale, String gender) {
+                  try {
+                      Set<Voice> voices = tts.getVoices();
+                      if (voices == null || voices.isEmpty()) return false;
+
+                      String targetLang = locale.getLanguage().toLowerCase(Locale.ROOT);
+                      String targetCountry = locale.getCountry().toLowerCase(Locale.ROOT);
+                      boolean wantMale = "male".equalsIgnoreCase(gender);
+
+                      List<Voice> matching = new ArrayList<>();
+                      for (Voice v : voices) {
+                          if (v == null || v.getLocale() == null) continue;
+                          if (v.getLocale().getLanguage().equalsIgnoreCase(targetLang)) {
+                              matching.add(v);
+                          }
+                      }
+                      if (matching.isEmpty()) return false;
+
+                      Collections.sort(matching, (a, b) -> {
+                          boolean aCountry = a.getLocale().getCountry().equalsIgnoreCase(targetCountry);
+                          boolean bCountry = b.getLocale().getCountry().equalsIgnoreCase(targetCountry);
+                          if (aCountry != bCountry) return aCountry ? -1 : 1;
+                          boolean aNet = a.isNetworkConnectionRequired();
+                          boolean bNet = b.isNetworkConnectionRequired();
+                          if (aNet != bNet) return aNet ? 1 : -1;
+                          return a.getName().compareToIgnoreCase(b.getName());
+                      });
+
+                      String[] femaleTokens = new String[] {
+                          "female", "woman", "-iob-", "-sfg-", "-tpf-", "-tpc-",
+                          "-gba-", "-gbc-", "-gbg-", "-hrb-", "-f-", "_f_",
+                          "samantha", "victoria", "zira", "karen", "ivana", "lana", "petra", "gabrijela"
+                      };
+                      String[] maleTokens = new String[] {
+                          "male", "man", "-iom-", "-iol-", "-tpd-",
+                          "-gbb-", "-gbd-", "-rjs-", "-hrc-", "-hrd-", "-m-", "_m_",
+                          "david", "mark", "daniel", "alex", "ivan", "marko", "srecko"
+                      };
+
+                      for (Voice v : matching) {
+                          String n = v.getName().toLowerCase(Locale.ROOT);
+                          boolean isFemale = containsAny(n, femaleTokens);
+                          boolean isMale = !isFemale && containsAny(n, maleTokens);
+                          if (wantMale && isMale) {
+                              tts.setVoice(v);
+                              return true;
+                          }
+                          if (!wantMale && isFemale) {
+                              tts.setVoice(v);
+                              return true;
+                          }
+                      }
+
+                      if (wantMale && matching.size() > 1) {
+                          Voice defVoice = tts.getDefaultVoice();
+                          for (Voice v : matching) {
+                              String n = v.getName().toLowerCase(Locale.ROOT);
+                              if (defVoice != null && v.getName().equals(defVoice.getName())) continue;
+                              if (containsAny(n, femaleTokens)) continue;
+                              tts.setVoice(v);
+                              return false;
+                          }
+                      }
+
+                      tts.setVoice(matching.get(0));
+                  } catch (Exception ignored) {
+                  }
+                  return false;
+              }
+
               public class NativeBridge {
                   @JavascriptInterface
-                  public void speak(final String text, final String langTag, final float pitch) {
+                  public void speak(final String text, final String langTag, final String gender, final float fallbackPitch) {
                       runOnUiThread(() -> {
                           if (tts != null && ttsReady) {
                               Locale locale = Locale.forLanguageTag(langTag);
                               tts.setLanguage(locale);
-                              tts.setPitch(pitch);
-                              tts.setSpeechRate(1.0f);
+                              boolean exactGenderMatch = selectVoiceForGender(locale, gender);
+                              boolean wantMale = "male".equalsIgnoreCase(gender);
+
+                              if (wantMale) {
+                                  tts.setPitch(exactGenderMatch ? 0.95f : fallbackPitch);
+                                  tts.setSpeechRate(exactGenderMatch ? 1.0f : 0.95f);
+                              } else {
+                                  tts.setPitch(exactGenderMatch ? 1.04f : fallbackPitch);
+                                  tts.setSpeechRate(1.0f);
+                              }
+
                               tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "vt_" + System.currentTimeMillis());
                           }
                       });
