@@ -276,12 +276,34 @@
       align-items: center;
       gap: 5px;
       white-space: nowrap;
+      cursor: pointer;
+      transition: transform 0.12s ease, background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+    }
+
+    .voice-status-pill:active {
+      transform: scale(0.93);
     }
 
     .voice-status-pill.speaking {
       background: var(--primary);
       color: var(--on-primary);
       box-shadow: 0 0 12px var(--primary-glow);
+    }
+
+    .voice-status-pill.muted {
+      background: rgba(239, 68, 68, 0.14);
+      border-color: rgba(239, 68, 68, 0.55);
+      color: #f87171;
+      box-shadow: none;
+    }
+
+    .wake-switch.mute-on {
+      background: #ef4444;
+      border-color: #ef4444;
+    }
+
+    .wake-switch.mute-on .wake-knob {
+      transform: translateX(18px);
     }
 
     .hud-shell {
@@ -603,10 +625,10 @@
       background: var(--input-bg);
       border: 1px solid var(--border);
       border-radius: 14px;
-      padding: 7px 10px;
+      padding: 6px 10px;
       display: flex;
       flex-direction: column;
-      gap: 5px;
+      gap: 4px;
       flex-shrink: 0;
     }
 
@@ -615,7 +637,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      min-height: 26px;
+      min-height: 24px;
     }
 
     .setting-name {
@@ -785,7 +807,7 @@
           <span id="activeThemeName">Mint</span>
           <span class="theme-cycle-icon">↻</span>
         </button>
-        <div class="voice-status-pill" id="voiceStatusPill">Voice Ready</div>
+        <button type="button" class="voice-status-pill" id="voiceStatusPill" onclick="toggleMuteVoice()" title="Toggle Voice Mute (Shortcut: M)" aria-label="Toggle Voice Mute">🔊 Voice</button>
       </div>
     </header>
 
@@ -897,6 +919,20 @@
         </div>
 
         <div class="setting-row">
+          <span class="setting-name">Mute Voice</span>
+          <button type="button" class="wake-switch" id="muteSwitch" onclick="toggleMuteVoice()" aria-label="Mute Voice">
+            <span class="wake-knob"></span>
+          </button>
+        </div>
+
+        <div class="setting-row">
+          <span class="setting-name">Background Voice</span>
+          <button type="button" class="wake-switch on" id="bgVoiceSwitch" onclick="toggleBackgroundVoice()" aria-label="Background Voice">
+            <span class="wake-knob"></span>
+          </button>
+        </div>
+
+        <div class="setting-row">
           <span class="setting-name">Keep Screen On</span>
           <button type="button" class="wake-switch on" id="wakeSwitch" onclick="toggleWakeLock()" aria-label="Keep Screen On">
             <span class="wake-knob"></span>
@@ -927,7 +963,17 @@
     ];
 
     const STORAGE_THEME_KEY = 'voice_timer_selected_theme_v3';
+    const STORAGE_MUTE_KEY = 'voice_timer_muted_v1';
+    const STORAGE_INTERVAL_KEY = 'voice_timer_interval_v1';
+    const STORAGE_LANG_KEY = 'voice_timer_lang_v1';
+    const STORAGE_GENDER_KEY = 'voice_timer_gender_v1';
+    const STORAGE_BG_VOICE_KEY = 'voice_timer_bg_voice_v1';
+
     let currentThemeId = localStorage.getItem(STORAGE_THEME_KEY) || 'mint';
+
+    function hasNativeService() {
+      return Boolean(window.AndroidNative && typeof window.AndroidNative.startTimerService === 'function');
+    }
 
     function applyTheme(themeId) {
       const found = THEMES.find(t => t.id === themeId) || THEMES[0];
@@ -960,8 +1006,8 @@
 
       const sectionRect = gaugeSection.getBoundingClientRect();
       const ledH = ledStrip ? (ledStrip.offsetHeight + 7) : 13;
-      const availH = Math.max(160, sectionRect.height - ledH);
-      const availW = Math.max(160, sectionRect.width - 8);
+      const availH = Math.max(150, sectionRect.height - ledH);
+      const availW = Math.max(150, sectionRect.width - 8);
 
       const finalSize = Math.floor(Math.min(availH, availW, 390));
       gaugeBox.style.width = `${finalSize}px`;
@@ -1028,15 +1074,18 @@
     let remainingMs = 5 * 60 * 1000;
     let elapsedMs = 0;
 
-    let announceIntervalSec = 60;
-    let voiceLang = 'hr';
-    let voiceGender = 'female';
+    let announceIntervalSec = parseInt(localStorage.getItem(STORAGE_INTERVAL_KEY) || '60', 10) || 60;
+    let voiceLang = localStorage.getItem(STORAGE_LANG_KEY) || 'hr';
+    let voiceGender = localStorage.getItem(STORAGE_GENDER_KEY) || 'female';
+    let voiceMuted = localStorage.getItem(STORAGE_MUTE_KEY) === 'true';
+    let bgVoiceEnabled = localStorage.getItem(STORAGE_BG_VOICE_KEY) !== 'false';
     let keepScreenAwake = true;
     let wakeLockObj = null;
 
     let lastFrameTime = null;
     let rafId = null;
     let lastAnnouncedBucket = null;
+    let isCurrentlySpeaking = false;
 
     function formatTimeParts(ms) {
       const safe = Math.max(0, Math.floor(ms));
@@ -1073,6 +1122,14 @@
       }
     }
 
+    function updateMuteUi() {
+      const sw = document.getElementById('muteSwitch');
+      if (sw) sw.classList.toggle('mute-on', voiceMuted);
+      const bgSw = document.getElementById('bgVoiceSwitch');
+      if (bgSw) bgSw.classList.toggle('on', bgVoiceEnabled);
+      setVoicePillSpeaking(voiceMuted ? false : isCurrentlySpeaking);
+    }
+
     function updateDisplay() {
       const currentMs = mode === 'countdown' ? remainingMs : elapsedMs;
       const parts = formatTimeParts(currentMs);
@@ -1085,8 +1142,9 @@
 
       document.getElementById('gaugeModeCaption').textContent =
         mode === 'countdown' ? 'TIME REMAINING' : 'STOPWATCH';
-      document.getElementById('gaugeSubCaption').textContent =
-        `Next alert: ${getNextAnnouncementLabel()}`;
+      document.getElementById('gaugeSubCaption').textContent = voiceMuted
+        ? 'Voice muted'
+        : `Next alert: ${getNextAnnouncementLabel()}`;
 
       let ratio = 0;
       if (mode === 'countdown') {
@@ -1125,10 +1183,18 @@
     }
 
     function setVoicePillSpeaking(isSpeaking) {
+      isCurrentlySpeaking = Boolean(isSpeaking);
       const pill = document.getElementById('voiceStatusPill');
       if (!pill) return;
-      pill.textContent = isSpeaking ? 'Speaking...' : 'Voice Ready';
-      pill.classList.toggle('speaking', Boolean(isSpeaking));
+      if (voiceMuted) {
+        pill.textContent = '🔇 Muted';
+        pill.classList.remove('speaking');
+        pill.classList.add('muted');
+        return;
+      }
+      pill.classList.remove('muted');
+      pill.textContent = isCurrentlySpeaking ? '🔊 Speaking...' : '🔊 Voice';
+      pill.classList.toggle('speaking', isCurrentlySpeaking);
     }
 
     window.onNativeTtsState = function(isSpeaking) {
@@ -1146,6 +1212,8 @@
     }
 
     function speakText(text) {
+      if (voiceMuted) return;
+
       const langTag = voiceLang === 'hr' ? 'hr-HR' : 'en-US';
       const wantMale = voiceGender === 'male';
       const fallbackPitch = wantMale ? 0.68 : 1.12;
@@ -1228,6 +1296,10 @@
     }
 
     function testVoiceAnnouncement() {
+      if (voiceMuted) {
+        showToast('Voice is muted (unmute to test)');
+        return;
+      }
       const sample = voiceLang === 'hr'
         ? 'Glasovna najava je spremna.'
         : 'Voice announcement is ready.';
@@ -1235,8 +1307,171 @@
       showToast(voiceLang === 'hr' ? 'Testing Croatian voice...' : 'Testing English voice...');
     }
 
+    function syncNativeSettings() {
+      if (window.AndroidNative && typeof window.AndroidNative.updateTimerSettings === 'function') {
+        try {
+          window.AndroidNative.updateTimerSettings(
+            announceIntervalSec,
+            voiceLang,
+            voiceGender,
+            voiceMuted,
+            bgVoiceEnabled
+          );
+        } catch (e) {}
+      }
+    }
+
+    function toggleMuteVoice() {
+      voiceMuted = !voiceMuted;
+      localStorage.setItem(STORAGE_MUTE_KEY, String(voiceMuted));
+      if (voiceMuted) {
+        stopSpeech();
+      }
+      syncNativeSettings();
+      updateMuteUi();
+      updateDisplay();
+      showToast(voiceMuted ? '🔇 Voice muted' : '🔊 Voice unmuted');
+    }
+
+    function toggleBackgroundVoice() {
+      bgVoiceEnabled = !bgVoiceEnabled;
+      localStorage.setItem(STORAGE_BG_VOICE_KEY, String(bgVoiceEnabled));
+      syncNativeSettings();
+      updateMuteUi();
+      showToast(bgVoiceEnabled ? '🔊 Background voice ON' : 'Background voice OFF');
+    }
+
+    function applyNativeStateObject(st) {
+      if (!st || typeof st !== 'object') return;
+      if (typeof st.muted === 'boolean') {
+        voiceMuted = st.muted;
+        localStorage.setItem(STORAGE_MUTE_KEY, String(voiceMuted));
+      }
+      if (typeof st.bgVoiceEnabled === 'boolean') {
+        bgVoiceEnabled = st.bgVoiceEnabled;
+        localStorage.setItem(STORAGE_BG_VOICE_KEY, String(bgVoiceEnabled));
+      }
+      if (typeof st.announceIntervalSec === 'number' && st.announceIntervalSec > 0) {
+        announceIntervalSec = st.announceIntervalSec;
+        document.querySelectorAll('[data-interval]').forEach(btn => {
+          btn.classList.toggle('active-primary', Number(btn.getAttribute('data-interval')) === announceIntervalSec);
+        });
+      }
+      if (st.voiceLang === 'hr' || st.voiceLang === 'en') {
+        voiceLang = st.voiceLang;
+        document.querySelectorAll('[data-lang]').forEach(btn => {
+          btn.classList.toggle('active-secondary', btn.getAttribute('data-lang') === voiceLang);
+        });
+      }
+      if (st.voiceGender === 'male' || st.voiceGender === 'female') {
+        voiceGender = st.voiceGender;
+        document.querySelectorAll('[data-gender]').forEach(btn => {
+          btn.classList.toggle('active-primary', btn.getAttribute('data-gender') === voiceGender);
+        });
+      }
+
+      const activeInService = Boolean(st.active);
+      if (activeInService) {
+        if (st.mode === 'countdown' || st.mode === 'stopwatch') {
+          mode = st.mode;
+          document.getElementById('tabCountdown').classList.toggle('active', mode === 'countdown');
+          document.getElementById('tabStopwatch').classList.toggle('active', mode === 'stopwatch');
+          document.getElementById('durationEditor').style.display = mode === 'countdown' ? 'flex' : 'none';
+        }
+        if (typeof st.totalDurationMs === 'number' && st.totalDurationMs >= 0) {
+          totalDurationMs = st.totalDurationMs;
+          syncInputsFromTotal();
+        }
+        if (mode === 'countdown' && typeof st.remainingMs === 'number') {
+          remainingMs = Math.max(0, st.remainingMs);
+        }
+        if (mode === 'stopwatch' && typeof st.elapsedMs === 'number') {
+          elapsedMs = Math.max(0, st.elapsedMs);
+        }
+
+        const wasRunning = isRunning;
+        isRunning = Boolean(st.running);
+        if (st.finished) {
+          isRunning = false;
+          remainingMs = 0;
+          document.body.classList.add('alarm-flash');
+          if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+        } else if (isRunning) {
+          document.body.classList.remove('alarm-flash');
+          lastFrameTime = performance.now();
+          if (!wasRunning && !rafId) {
+            rafId = requestAnimationFrame(loop);
+          }
+        } else {
+          if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+          lastFrameTime = null;
+        }
+      } else if (st.stoppedByNotification) {
+        isRunning = false;
+        if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+        lastFrameTime = null;
+        lastAnnouncedBucket = null;
+        document.body.classList.remove('alarm-flash');
+        if (mode === 'countdown') {
+          remainingMs = totalDurationMs;
+        } else {
+          elapsedMs = 0;
+        }
+      }
+
+      updateMuteUi();
+      updateDisplay();
+      fitDialToViewport();
+    }
+
+    window.onNativeTimerSync = function(jsonOrObj) {
+      try {
+        const st = typeof jsonOrObj === 'string' ? JSON.parse(jsonOrObj) : jsonOrObj;
+        applyNativeStateObject(st);
+      } catch (e) {}
+    };
+
+    function pullNativeStateNow() {
+      if (window.AndroidNative && typeof window.AndroidNative.getTimerStateJson === 'function') {
+        try {
+          const raw = window.AndroidNative.getTimerStateJson();
+          if (raw) {
+            applyNativeStateObject(JSON.parse(raw));
+          }
+        } catch (e) {}
+      }
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        pullNativeStateNow();
+      }
+    });
+
     function loop(now) {
-      if (!isRunning) return;
+      if (!isRunning) {
+        rafId = null;
+        return;
+      }
+
+      // On Android with native ForegroundService, render smoothly from the service's monotonic clock
+      // while the service handles exact background timing, notifications, and voice announcements.
+      if (hasNativeService()) {
+        if (lastFrameTime === null) lastFrameTime = now;
+        const dt = Math.min(200, Math.max(0, now - lastFrameTime));
+        lastFrameTime = now;
+
+        if (mode === 'countdown') {
+          remainingMs = Math.max(0, remainingMs - dt);
+        } else {
+          elapsedMs += dt;
+        }
+        updateDisplay();
+        rafId = requestAnimationFrame(loop);
+        return;
+      }
+
+      // Pure Web fallback (desktop browser without AndroidNative)
       if (lastFrameTime === null) lastFrameTime = now;
       const dt = now - lastFrameTime;
       lastFrameTime = now;
@@ -1255,6 +1490,7 @@
         if (remainingMs <= 0) {
           remainingMs = 0;
           isRunning = false;
+          rafId = null;
           document.body.classList.add('alarm-flash');
           updateDisplay();
           speakText(buildSpokenPhrase(0, true));
@@ -1280,8 +1516,11 @@
 
       if (isRunning) {
         isRunning = false;
-        if (rafId) cancelAnimationFrame(rafId);
+        if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
         lastFrameTime = null;
+        if (window.AndroidNative && typeof window.AndroidNative.pauseTimerService === 'function') {
+          try { window.AndroidNative.pauseTimerService(); } catch (e) {}
+        }
         updateDisplay();
         return;
       }
@@ -1297,17 +1536,39 @@
       isRunning = true;
       lastFrameTime = performance.now();
       applyWakeLockState();
+
+      if (hasNativeService()) {
+        try {
+          const currentVal = mode === 'countdown' ? Math.round(remainingMs) : Math.round(elapsedMs);
+          window.AndroidNative.startTimerService(
+            mode,
+            Math.round(totalDurationMs),
+            currentVal,
+            announceIntervalSec,
+            voiceLang,
+            voiceGender,
+            voiceMuted,
+            bgVoiceEnabled
+          );
+        } catch (e) {}
+      }
+
       updateDisplay();
+      if (rafId) cancelAnimationFrame(rafId);
       rafId = requestAnimationFrame(loop);
     }
 
     function resetTimer() {
       isRunning = false;
-      if (rafId) cancelAnimationFrame(rafId);
+      if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
       lastFrameTime = null;
       lastAnnouncedBucket = null;
       document.body.classList.remove('alarm-flash');
       stopSpeech();
+
+      if (window.AndroidNative && typeof window.AndroidNative.stopTimerService === 'function') {
+        try { window.AndroidNative.stopTimerService(); } catch (e) {}
+      }
 
       if (mode === 'countdown') {
         remainingMs = totalDurationMs;
@@ -1320,10 +1581,15 @@
     function switchMode(newMode) {
       if (mode === newMode) return;
       isRunning = false;
-      if (rafId) cancelAnimationFrame(rafId);
+      if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
       lastFrameTime = null;
       lastAnnouncedBucket = null;
       document.body.classList.remove('alarm-flash');
+
+      if (window.AndroidNative && typeof window.AndroidNative.stopTimerService === 'function') {
+        try { window.AndroidNative.stopTimerService(); } catch (e) {}
+      }
+
       mode = newMode;
 
       document.getElementById('tabCountdown').classList.toggle('active', mode === 'countdown');
@@ -1357,12 +1623,27 @@
     }
 
     function adjustMinutes(deltaMin) {
-      const nextMs = Math.max(0, totalDurationMs + deltaMin * 60 * 1000);
+      const deltaMs = deltaMin * 60 * 1000;
+      const nextMs = Math.max(0, totalDurationMs + deltaMs);
       totalDurationMs = nextMs;
       if (!isRunning) {
         remainingMs = totalDurationMs;
       } else {
-        remainingMs = Math.max(0, remainingMs + deltaMin * 60 * 1000);
+        remainingMs = Math.max(0, remainingMs + deltaMs);
+        if (hasNativeService()) {
+          try {
+            window.AndroidNative.startTimerService(
+              mode,
+              Math.round(totalDurationMs),
+              Math.round(remainingMs),
+              announceIntervalSec,
+              voiceLang,
+              voiceGender,
+              voiceMuted,
+              bgVoiceEnabled
+            );
+          } catch (e) {}
+        }
       }
       syncInputsFromTotal();
       updateDisplay();
@@ -1370,7 +1651,10 @@
 
     function setZeroDuration() {
       isRunning = false;
-      if (rafId) cancelAnimationFrame(rafId);
+      if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+      if (window.AndroidNative && typeof window.AndroidNative.stopTimerService === 'function') {
+        try { window.AndroidNative.stopTimerService(); } catch (e) {}
+      }
       totalDurationMs = 0;
       remainingMs = 0;
       syncInputsFromTotal();
@@ -1379,25 +1663,31 @@
 
     function setAnnounceInterval(sec) {
       announceIntervalSec = sec;
+      localStorage.setItem(STORAGE_INTERVAL_KEY, String(sec));
       lastAnnouncedBucket = null;
       document.querySelectorAll('[data-interval]').forEach(btn => {
         btn.classList.toggle('active-primary', Number(btn.getAttribute('data-interval')) === sec);
       });
+      syncNativeSettings();
       updateDisplay();
     }
 
     function setVoiceLang(lang) {
       voiceLang = lang;
+      localStorage.setItem(STORAGE_LANG_KEY, lang);
       document.querySelectorAll('[data-lang]').forEach(btn => {
         btn.classList.toggle('active-secondary', btn.getAttribute('data-lang') === lang);
       });
+      syncNativeSettings();
     }
 
     function setVoiceGender(gender) {
       voiceGender = gender;
+      localStorage.setItem(STORAGE_GENDER_KEY, gender);
       document.querySelectorAll('[data-gender]').forEach(btn => {
         btn.classList.toggle('active-primary', btn.getAttribute('data-gender') === gender);
       });
+      syncNativeSettings();
     }
 
     async function applyWakeLockState() {
@@ -1445,6 +1735,12 @@
       } else if (e.key === 't' || e.key === 'T') {
         e.preventDefault();
         cycleTheme();
+      } else if (e.key === 'm' || e.key === 'M') {
+        e.preventDefault();
+        toggleMuteVoice();
+      } else if (e.key === 'b' || e.key === 'B') {
+        e.preventDefault();
+        toggleBackgroundVoice();
       }
     });
 
@@ -1454,10 +1750,15 @@
 
     buildHudScale();
     buildLedStrip();
+    setAnnounceInterval(announceIntervalSec);
+    setVoiceLang(voiceLang);
+    setVoiceGender(voiceGender);
     applyTheme(currentThemeId);
     syncInputsFromTotal();
+    updateMuteUi();
     updateDisplay();
     applyWakeLockState();
+    pullNativeStateNow();
     requestAnimationFrame(fitDialToViewport);
     setTimeout(fitDialToViewport, 80);
   </script>
