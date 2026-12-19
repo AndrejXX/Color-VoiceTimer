@@ -350,12 +350,39 @@
     .mode-tabs {
       width: 100%;
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 2px;
       background: var(--input-bg);
       border: 1px solid var(--border);
       border-radius: 999px;
       padding: 3px;
       flex-shrink: 0;
+    }
+
+    .tea-brew-tabs {
+      display: none;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      width: 100%;
+    }
+
+    .tea-brew-btn {
+      height: 30px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text-soft);
+      font-size: 11.5px;
+      font-weight: 800;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .tea-brew-btn.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: var(--on-primary);
+      box-shadow: 0 2px 8px var(--primary-glow);
     }
 
     .mode-tab {
@@ -815,12 +842,17 @@
       <div class="mode-tabs" id="modeTabs">
         <button type="button" class="mode-tab active" id="tabCountdown" onclick="switchMode('countdown')">Countdown</button>
         <button type="button" class="mode-tab" id="tabStopwatch" onclick="switchMode('stopwatch')">Stopwatch</button>
+        <button type="button" class="mode-tab" id="tabTeatimer" onclick="switchMode('teatimer')">TeaTimer</button>
       </div>
 
       <div class="duration-editor" id="durationEditor">
+        <div class="tea-brew-tabs" id="teaBrewTabs">
+          <button type="button" class="tea-brew-btn active" id="btnBrewFirst" onclick="selectTeaBrew('first')">First Brew</button>
+          <button type="button" class="tea-brew-btn" id="btnBrewSecond" onclick="selectTeaBrew('second')">Second Brew</button>
+        </div>
         <div class="duration-top">
           <div>
-            <div class="duration-label">Duration (manual MM:SS)</div>
+            <div class="duration-label" id="durationLabel">Duration (manual MM:SS)</div>
             <div class="mmss-inputs">
               <input type="number" class="time-box" id="minInput" min="0" max="999" value="5" onchange="applyManualDuration()" />
               <span class="time-colon">:</span>
@@ -828,16 +860,22 @@
             </div>
           </div>
           <div class="pm-buttons">
-            <button type="button" class="pm-btn plus" onclick="adjustMinutes(1)" aria-label="Add 1 minute">+</button>
-            <button type="button" class="pm-btn minus" onclick="adjustMinutes(-1)" aria-label="Subtract 1 minute">−</button>
+            <button type="button" class="pm-btn plus" id="pmPlusBtn" onclick="handlePmStep(1)" aria-label="Add time">+</button>
+            <button type="button" class="pm-btn minus" id="pmMinusBtn" onclick="handlePmStep(-1)" aria-label="Subtract time">−</button>
           </div>
         </div>
 
-        <div class="quick-pills-row">
+        <div class="quick-pills-row" id="quickPillsCountdown">
           <button type="button" class="q-pill" onclick="setZeroDuration()">0</button>
           <button type="button" class="q-pill" onclick="adjustMinutes(1)">+1 min</button>
           <button type="button" class="q-pill" onclick="adjustMinutes(5)">+5 min</button>
           <button type="button" class="q-pill" onclick="adjustMinutes(10)">+10 min</button>
+        </div>
+        <div class="quick-pills-row" id="quickPillsTea" style="display: none;">
+          <button type="button" class="q-pill" onclick="setZeroDuration()">0</button>
+          <button type="button" class="q-pill" onclick="adjustSeconds(30)">+0:30</button>
+          <button type="button" class="q-pill" onclick="adjustSeconds(60)">+1:00</button>
+          <button type="button" class="q-pill" onclick="adjustSeconds(120)">+2:00</button>
         </div>
       </div>
 
@@ -1068,11 +1106,109 @@
       }
     }
 
-    let mode = 'countdown';
+    const STORAGE_TAB_ORDER_KEY = 'vt_tab_order_v1';
+    const STORAGE_LAST_MODE_KEY = 'vt_last_mode_v1';
+    const STORAGE_TEA_BREW_KEY = 'vt_tea_brew_v1';
+    const STORAGE_TEA_DURATIONS_KEY = 'vt_tea_durations_v1';
+    const DEFAULT_TAB_ORDER = ['countdown', 'stopwatch', 'teatimer'];
+
+    let tabOrder = (() => {
+      try {
+        const parsed = JSON.parse(localStorage.getItem(STORAGE_TAB_ORDER_KEY) || 'null');
+        if (Array.isArray(parsed)) {
+          const valid = parsed.filter(m => DEFAULT_TAB_ORDER.includes(m));
+          DEFAULT_TAB_ORDER.forEach(m => { if (!valid.includes(m)) valid.push(m); });
+          return valid;
+        }
+      } catch (e) {}
+      return [...DEFAULT_TAB_ORDER];
+    })();
+
+    let teaBrew = localStorage.getItem(STORAGE_TEA_BREW_KEY) === 'second' ? 'second' : 'first';
+    let teaDurationsMs = (() => {
+      const defaults = { first: 150 * 1000, second: 240 * 1000 };
+      try {
+        const parsed = JSON.parse(localStorage.getItem(STORAGE_TEA_DURATIONS_KEY) || 'null');
+        if (parsed && typeof parsed === 'object') {
+          if (typeof parsed.first === 'number' && parsed.first >= 0) defaults.first = Math.round(parsed.first);
+          if (typeof parsed.second === 'number' && parsed.second >= 0) defaults.second = Math.round(parsed.second);
+        }
+      } catch (e) {}
+      return defaults;
+    })();
+
+    let savedCountdownDurationMs = 5 * 60 * 1000;
+    let mode = (() => {
+      const lm = localStorage.getItem(STORAGE_LAST_MODE_KEY);
+      if (DEFAULT_TAB_ORDER.includes(lm)) return lm;
+      return tabOrder[0] || 'countdown';
+    })();
     let isRunning = false;
-    let totalDurationMs = 5 * 60 * 1000;
-    let remainingMs = 5 * 60 * 1000;
+    let totalDurationMs = mode === 'teatimer' ? teaDurationsMs[teaBrew] : savedCountdownDurationMs;
+    let remainingMs = totalDurationMs;
     let elapsedMs = 0;
+
+    function isCountdownLike() {
+      return mode === 'countdown' || mode === 'teatimer';
+    }
+
+    function nativeModeName() {
+      return mode === 'teatimer' ? 'countdown' : mode;
+    }
+
+    function saveTeaState() {
+      try {
+        localStorage.setItem(STORAGE_TEA_BREW_KEY, teaBrew);
+        localStorage.setItem(STORAGE_TEA_DURATIONS_KEY, JSON.stringify(teaDurationsMs));
+      } catch (e) {}
+    }
+
+    function saveTabState() {
+      try {
+        localStorage.setItem(STORAGE_TAB_ORDER_KEY, JSON.stringify(tabOrder));
+        localStorage.setItem(STORAGE_LAST_MODE_KEY, mode);
+      } catch (e) {}
+    }
+
+    function renderTabOrderAndUi() {
+      const container = document.getElementById('modeTabs');
+      const tabMap = {
+        countdown: document.getElementById('tabCountdown'),
+        stopwatch: document.getElementById('tabStopwatch'),
+        teatimer: document.getElementById('tabTeatimer')
+      };
+      if (container) {
+        tabOrder.forEach(m => {
+          const el = tabMap[m];
+          if (el) container.appendChild(el);
+        });
+      }
+      Object.keys(tabMap).forEach(m => {
+        if (tabMap[m]) tabMap[m].classList.toggle('active', mode === m);
+      });
+
+      const isTea = mode === 'teatimer';
+      const showEditor = isCountdownLike();
+      document.getElementById('durationEditor').style.display = showEditor ? 'flex' : 'none';
+      const teaTabs = document.getElementById('teaBrewTabs');
+      if (teaTabs) teaTabs.style.display = isTea ? 'grid' : 'none';
+      const quickCd = document.getElementById('quickPillsCountdown');
+      const quickTea = document.getElementById('quickPillsTea');
+      if (quickCd) quickCd.style.display = isTea ? 'none' : 'grid';
+      if (quickTea) quickTea.style.display = isTea ? 'grid' : 'none';
+      const lbl = document.getElementById('durationLabel');
+      if (lbl) lbl.textContent = isTea ? 'Tea Brew (0:30 steps)' : 'Duration (manual MM:SS)';
+      const bf = document.getElementById('btnBrewFirst');
+      const bs = document.getElementById('btnBrewSecond');
+      if (bf) bf.classList.toggle('active', teaBrew === 'first');
+      if (bs) bs.classList.toggle('active', teaBrew === 'second');
+    }
+
+    function promoteTabToFront(m) {
+      if (!DEFAULT_TAB_ORDER.includes(m)) return;
+      tabOrder = [m, ...tabOrder.filter(x => x !== m)];
+      saveTabState();
+    }
 
     let announceIntervalSec = parseInt(localStorage.getItem(STORAGE_INTERVAL_KEY) || '60', 10) || 60;
     let voiceLang = localStorage.getItem(STORAGE_LANG_KEY) || 'hr';
@@ -1109,7 +1245,7 @@
     }
 
     function getNextAnnouncementLabel() {
-      if (mode === 'countdown') {
+      if (isCountdownLike()) {
         const remSec = Math.ceil(remainingMs / 1000);
         if (remSec <= 0) return '00:00';
         const remBucket = Math.floor((remSec - 1) / announceIntervalSec);
@@ -1131,7 +1267,7 @@
     }
 
     function updateDisplay() {
-      const currentMs = mode === 'countdown' ? remainingMs : elapsedMs;
+      const currentMs = isCountdownLike() ? remainingMs : elapsedMs;
       const parts = formatTimeParts(currentMs);
 
       const mainEl = document.getElementById('gaugeMainDigits');
@@ -1141,13 +1277,13 @@
       centisEl.textContent = parts.centis;
 
       document.getElementById('gaugeModeCaption').textContent =
-        mode === 'countdown' ? 'TIME REMAINING' : 'STOPWATCH';
+        isCountdownLike() ? (mode === 'teatimer' ? (teaBrew === 'second' ? 'SECOND BREW' : 'FIRST BREW') : 'TIME REMAINING') : 'STOPWATCH';
       document.getElementById('gaugeSubCaption').textContent = voiceMuted
         ? 'Voice muted'
         : `Next alert: ${getNextAnnouncementLabel()}`;
 
       let ratio = 0;
-      if (mode === 'countdown') {
+      if (isCountdownLike()) {
         ratio = totalDurationMs > 0 ? Math.max(0, Math.min(1, remainingMs / totalDurationMs)) : 0;
       } else {
         ratio = (elapsedMs % 60000) / 60000;
@@ -1373,16 +1509,18 @@
       const activeInService = Boolean(st.active);
       if (activeInService) {
         if (st.mode === 'countdown' || st.mode === 'stopwatch') {
-          mode = st.mode;
-          document.getElementById('tabCountdown').classList.toggle('active', mode === 'countdown');
-          document.getElementById('tabStopwatch').classList.toggle('active', mode === 'stopwatch');
-          document.getElementById('durationEditor').style.display = mode === 'countdown' ? 'flex' : 'none';
+          if (st.mode === 'stopwatch') {
+            mode = 'stopwatch';
+          } else if (mode !== 'teatimer') {
+            mode = 'countdown';
+          }
+          renderTabOrderAndUi();
         }
         if (typeof st.totalDurationMs === 'number' && st.totalDurationMs >= 0) {
           totalDurationMs = st.totalDurationMs;
           syncInputsFromTotal();
         }
-        if (mode === 'countdown' && typeof st.remainingMs === 'number') {
+        if (isCountdownLike() && typeof st.remainingMs === 'number') {
           remainingMs = Math.max(0, st.remainingMs);
         }
         if (mode === 'stopwatch' && typeof st.elapsedMs === 'number') {
@@ -1412,7 +1550,7 @@
         lastFrameTime = null;
         lastAnnouncedBucket = null;
         document.body.classList.remove('alarm-flash');
-        if (mode === 'countdown') {
+        if (isCountdownLike()) {
           remainingMs = totalDurationMs;
         } else {
           elapsedMs = 0;
@@ -1461,7 +1599,7 @@
         const dt = Math.min(200, Math.max(0, now - lastFrameTime));
         lastFrameTime = now;
 
-        if (mode === 'countdown') {
+        if (isCountdownLike()) {
           remainingMs = Math.max(0, remainingMs - dt);
         } else {
           elapsedMs += dt;
@@ -1476,7 +1614,7 @@
       const dt = now - lastFrameTime;
       lastFrameTime = now;
 
-      if (mode === 'countdown') {
+      if (isCountdownLike()) {
         remainingMs -= dt;
 
         const remSec = Math.ceil(remainingMs / 1000);
@@ -1525,7 +1663,7 @@
         return;
       }
 
-      if (mode === 'countdown') {
+      if (isCountdownLike()) {
         if (remainingMs <= 0) remainingMs = totalDurationMs;
         if (totalDurationMs <= 0) {
           showToast('Set duration greater than 00:00');
@@ -1539,9 +1677,9 @@
 
       if (hasNativeService()) {
         try {
-          const currentVal = mode === 'countdown' ? Math.round(remainingMs) : Math.round(elapsedMs);
+          const currentVal = isCountdownLike() ? Math.round(remainingMs) : Math.round(elapsedMs);
           window.AndroidNative.startTimerService(
-            mode,
+            nativeModeName(),
             Math.round(totalDurationMs),
             currentVal,
             announceIntervalSec,
@@ -1570,7 +1708,7 @@
         try { window.AndroidNative.stopTimerService(); } catch (e) {}
       }
 
-      if (mode === 'countdown') {
+      if (isCountdownLike()) {
         remainingMs = totalDurationMs;
       } else {
         elapsedMs = 0;
@@ -1579,7 +1717,12 @@
     }
 
     function switchMode(newMode) {
-      if (mode === newMode) return;
+      if (!DEFAULT_TAB_ORDER.includes(newMode)) return;
+      if (mode === newMode) {
+        promoteTabToFront(newMode);
+        renderTabOrderAndUi();
+        return;
+      }
       isRunning = false;
       if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
       lastFrameTime = null;
@@ -1590,14 +1733,114 @@
         try { window.AndroidNative.stopTimerService(); } catch (e) {}
       }
 
+      if (mode === 'countdown') {
+        savedCountdownDurationMs = totalDurationMs;
+      }
+
       mode = newMode;
+      promoteTabToFront(newMode);
 
-      document.getElementById('tabCountdown').classList.toggle('active', mode === 'countdown');
-      document.getElementById('tabStopwatch').classList.toggle('active', mode === 'stopwatch');
-      document.getElementById('durationEditor').style.display = mode === 'countdown' ? 'flex' : 'none';
+      if (mode === 'teatimer') {
+        totalDurationMs = teaDurationsMs[teaBrew];
+        remainingMs = totalDurationMs;
+      } else if (mode === 'countdown') {
+        totalDurationMs = savedCountdownDurationMs;
+        remainingMs = totalDurationMs;
+      }
 
+      renderTabOrderAndUi();
+      syncInputsFromTotal();
       updateDisplay();
       fitDialToViewport();
+    }
+
+    function selectTeaBrew(brew) {
+      if (brew !== 'first' && brew !== 'second') return;
+      const wasRunning = isRunning;
+      teaBrew = brew;
+      saveTeaState();
+
+      lastAnnouncedBucket = null;
+      document.body.classList.remove('alarm-flash');
+      stopSpeech();
+
+      totalDurationMs = teaDurationsMs[teaBrew];
+      remainingMs = totalDurationMs;
+
+      renderTabOrderAndUi();
+      syncInputsFromTotal();
+
+      if (wasRunning && totalDurationMs > 0) {
+        isRunning = true;
+        lastFrameTime = performance.now();
+        applyWakeLockState();
+        if (hasNativeService()) {
+          try {
+            window.AndroidNative.startTimerService(
+              nativeModeName(),
+              Math.round(totalDurationMs),
+              Math.round(remainingMs),
+              announceIntervalSec,
+              voiceLang,
+              voiceGender,
+              voiceMuted,
+              bgVoiceEnabled
+            );
+          } catch (e) {}
+        }
+        if (rafId) cancelAnimationFrame(rafId);
+        rafId = requestAnimationFrame(loop);
+      } else {
+        isRunning = false;
+        if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+        lastFrameTime = null;
+        if (window.AndroidNative && typeof window.AndroidNative.stopTimerService === 'function') {
+          try { window.AndroidNative.stopTimerService(); } catch (e) {}
+        }
+      }
+
+      updateDisplay();
+    }
+
+    function handlePmStep(dir) {
+      if (mode === 'teatimer') {
+        adjustSeconds(dir * 30);
+      } else {
+        adjustMinutes(dir);
+      }
+    }
+
+    function adjustSeconds(deltaSec) {
+      const deltaMs = deltaSec * 1000;
+      const nextMs = Math.max(0, totalDurationMs + deltaMs);
+      totalDurationMs = nextMs;
+      if (mode === 'teatimer') {
+        teaDurationsMs[teaBrew] = totalDurationMs;
+        saveTeaState();
+      } else if (mode === 'countdown') {
+        savedCountdownDurationMs = totalDurationMs;
+      }
+      if (!isRunning) {
+        remainingMs = totalDurationMs;
+      } else {
+        remainingMs = Math.max(0, remainingMs + deltaMs);
+        if (hasNativeService()) {
+          try {
+            window.AndroidNative.startTimerService(
+              nativeModeName(),
+              Math.round(totalDurationMs),
+              Math.round(remainingMs),
+              announceIntervalSec,
+              voiceLang,
+              voiceGender,
+              voiceMuted,
+              bgVoiceEnabled
+            );
+          } catch (e) {}
+        }
+      }
+      syncInputsFromTotal();
+      updateDisplay();
     }
 
     function syncInputsFromTotal() {
@@ -1615,6 +1858,12 @@
       secs = Math.max(0, Math.min(59, secs));
 
       totalDurationMs = (mins * 60 + secs) * 1000;
+      if (mode === 'teatimer') {
+        teaDurationsMs[teaBrew] = totalDurationMs;
+        saveTeaState();
+      } else if (mode === 'countdown') {
+        savedCountdownDurationMs = totalDurationMs;
+      }
       if (!isRunning) {
         remainingMs = totalDurationMs;
       }
@@ -1623,30 +1872,7 @@
     }
 
     function adjustMinutes(deltaMin) {
-      const deltaMs = deltaMin * 60 * 1000;
-      const nextMs = Math.max(0, totalDurationMs + deltaMs);
-      totalDurationMs = nextMs;
-      if (!isRunning) {
-        remainingMs = totalDurationMs;
-      } else {
-        remainingMs = Math.max(0, remainingMs + deltaMs);
-        if (hasNativeService()) {
-          try {
-            window.AndroidNative.startTimerService(
-              mode,
-              Math.round(totalDurationMs),
-              Math.round(remainingMs),
-              announceIntervalSec,
-              voiceLang,
-              voiceGender,
-              voiceMuted,
-              bgVoiceEnabled
-            );
-          } catch (e) {}
-        }
-      }
-      syncInputsFromTotal();
-      updateDisplay();
+      adjustSeconds(deltaMin * 60);
     }
 
     function setZeroDuration() {
@@ -1657,6 +1883,12 @@
       }
       totalDurationMs = 0;
       remainingMs = 0;
+      if (mode === 'teatimer') {
+        teaDurationsMs[teaBrew] = 0;
+        saveTeaState();
+      } else if (mode === 'countdown') {
+        savedCountdownDurationMs = 0;
+      }
       syncInputsFromTotal();
       updateDisplay();
     }
@@ -1754,6 +1986,7 @@
     setVoiceLang(voiceLang);
     setVoiceGender(voiceGender);
     applyTheme(currentThemeId);
+    renderTabOrderAndUi();
     syncInputsFromTotal();
     updateMuteUi();
     updateDisplay();
