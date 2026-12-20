@@ -877,8 +877,8 @@
 
     .btn-sub-row {
       display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 8px;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 7px;
     }
 
     .btn-sub {
@@ -887,14 +887,125 @@
       background: var(--input-bg);
       border: 1px solid var(--border-strong);
       color: var(--text);
-      font-size: 12.5px;
+      font-size: 12px;
       font-weight: 800;
       cursor: pointer;
-      transition: transform 0.12s ease;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      white-space: nowrap;
+      transition: transform 0.12s ease, border-color 0.16s ease, color 0.16s ease;
     }
 
     .btn-sub:active {
       transform: scale(0.96);
+    }
+
+    .btn-sub.settings-btn {
+      border-color: var(--secondary);
+      color: var(--secondary);
+    }
+
+    .settings-drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 75;
+      background: rgba(0, 0, 0, 0.64);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+    }
+
+    .settings-drawer-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .settings-drawer-sheet {
+      width: 100%;
+      max-width: 460px;
+      max-height: 82dvh;
+      overflow-y: auto;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-bottom: none;
+      border-radius: 20px 20px 0 0;
+      padding: 8px 14px calc(14px + env(safe-area-inset-bottom, 0px));
+      box-shadow: 0 -10px 34px rgba(0, 0, 0, 0.65);
+      transform: translateY(100%);
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .settings-drawer-backdrop.open .settings-drawer-sheet {
+      transform: translateY(0);
+    }
+
+    .drawer-handle {
+      width: 38px;
+      height: 4px;
+      border-radius: 999px;
+      background: var(--border-strong);
+      margin: 0 auto 2px;
+      flex-shrink: 0;
+    }
+
+    .drawer-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 0 2px;
+    }
+
+    .drawer-title {
+      font-size: 14px;
+      font-weight: 900;
+      letter-spacing: 0.02em;
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .drawer-close-btn {
+      height: 28px;
+      padding: 0 12px;
+      border-radius: 999px;
+      background: var(--input-bg);
+      border: 1px solid var(--border-strong);
+      color: var(--text-soft);
+      font-size: 11.5px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .drawer-close-btn:active {
+      transform: scale(0.95);
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+
+    .settings-drawer-sheet .settings-card {
+      padding: 10px 12px;
+      gap: 8px;
+    }
+
+    .settings-drawer-sheet .setting-row {
+      min-height: 30px;
+    }
+
+    .settings-drawer-sheet .alarm-options {
+      gap: 8px;
+      padding-top: 6px;
     }
 
     .toast-pill {
@@ -1038,6 +1149,25 @@
         <div class="led-strip" id="ledStrip"></div>
       </section>
 
+      <div class="bottom-actions" id="bottomActions">
+        <button type="button" class="btn-main-start" id="mainStartBtn" onclick="toggleStartPause()">Start</button>
+        <div class="btn-sub-row">
+          <button type="button" class="btn-sub" onclick="resetTimer()">Reset</button>
+          <button type="button" class="btn-sub" onclick="testVoiceAnnouncement()">Test Voice</button>
+          <button type="button" class="btn-sub settings-btn" id="settingsToggleBtn" onclick="openSettingsDrawer()" aria-label="Open Settings">⚙ Settings</button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <div class="settings-drawer-backdrop" id="settingsDrawerBackdrop" onclick="onSettingsBackdropClick(event)" aria-hidden="true">
+    <div class="settings-drawer-sheet" id="settingsDrawerSheet" role="dialog" aria-modal="true" aria-label="Timer Settings">
+      <div class="drawer-handle"></div>
+      <div class="drawer-header">
+        <span class="drawer-title">⚙ Settings</span>
+        <button type="button" class="drawer-close-btn" onclick="closeSettingsDrawer()" aria-label="Close Settings">Done ✕</button>
+      </div>
+
       <section class="settings-card" id="settingsCard">
         <div class="setting-row">
           <span class="setting-name">Announce</span>
@@ -1118,15 +1248,7 @@
           </button>
         </div>
       </section>
-
-      <div class="bottom-actions" id="bottomActions">
-        <button type="button" class="btn-main-start" id="mainStartBtn" onclick="toggleStartPause()">Start</button>
-        <div class="btn-sub-row">
-          <button type="button" class="btn-sub" onclick="resetTimer()">Reset</button>
-          <button type="button" class="btn-sub" onclick="testVoiceAnnouncement()">Test Voice</button>
-        </div>
-      </div>
-    </main>
+    </div>
   </div>
 
   <div class="toast-pill" id="toastPill"></div>
@@ -1190,10 +1312,10 @@
 
       const sectionRect = gaugeSection.getBoundingClientRect();
       const ledH = ledStrip ? (ledStrip.offsetHeight + 7) : 13;
-      const availH = Math.max(150, sectionRect.height - ledH);
-      const availW = Math.max(150, sectionRect.width - 8);
+      const availH = Math.max(180, sectionRect.height - ledH);
+      const availW = Math.max(180, sectionRect.width - 8);
 
-      const finalSize = Math.floor(Math.min(availH, availW, 390));
+      const finalSize = Math.floor(Math.min(availH, availW, 420));
       gaugeBox.style.width = `${finalSize}px`;
       gaugeBox.style.height = `${finalSize}px`;
       gaugeBox.style.setProperty('--dial-size', `${finalSize}px`);
@@ -2181,6 +2303,7 @@
       }
 
       updateDisplay();
+      requestAnimationFrame(fitDialToViewport);
     }
 
     function handlePmStep(dir) {
@@ -2335,10 +2458,41 @@
       el._timer = setTimeout(() => el.classList.remove('show'), 2100);
     }
 
+    function openSettingsDrawer() {
+      const bd = document.getElementById('settingsDrawerBackdrop');
+      if (!bd) return;
+      bd.classList.add('open');
+      bd.setAttribute('aria-hidden', 'false');
+    }
+
+    function closeSettingsDrawer() {
+      const bd = document.getElementById('settingsDrawerBackdrop');
+      if (!bd) return;
+      bd.classList.remove('open');
+      bd.setAttribute('aria-hidden', 'true');
+    }
+
+    function toggleSettingsDrawer() {
+      const bd = document.getElementById('settingsDrawerBackdrop');
+      if (!bd) return;
+      if (bd.classList.contains('open')) closeSettingsDrawer();
+      else openSettingsDrawer();
+    }
+
+    function onSettingsBackdropClick(e) {
+      if (e && e.target && e.target.id === 'settingsDrawerBackdrop') {
+        closeSettingsDrawer();
+      }
+    }
+
     document.addEventListener('keydown', (e) => {
       const tag = document.activeElement ? document.activeElement.tagName : '';
       if (tag === 'INPUT' || tag === 'TEXTAREA') {
         if (e.key === 'Escape') document.activeElement.blur();
+        return;
+      }
+      if (e.key === 'Escape') {
+        closeSettingsDrawer();
         return;
       }
       if (e.code === 'Space') {
@@ -2356,6 +2510,9 @@
       } else if (e.key === 'b' || e.key === 'B') {
         e.preventDefault();
         toggleBackgroundVoice();
+      } else if (e.key === 's' || e.key === 'S') {
+        e.preventDefault();
+        toggleSettingsDrawer();
       }
     });
 
