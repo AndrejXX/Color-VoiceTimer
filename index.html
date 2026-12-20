@@ -971,6 +971,13 @@
         </div>
 
         <div class="setting-row">
+          <span class="setting-name">Alarm (5s)</span>
+          <button type="button" class="wake-switch on" id="finishAlarmSwitch" onclick="toggleFinishAlarm()" aria-label="5-second alarm before voice">
+            <span class="wake-knob"></span>
+          </button>
+        </div>
+
+        <div class="setting-row">
           <span class="setting-name">Keep Screen On</span>
           <button type="button" class="wake-switch on" id="wakeSwitch" onclick="toggleWakeLock()" aria-label="Keep Screen On">
             <span class="wake-knob"></span>
@@ -1006,6 +1013,7 @@
     const STORAGE_LANG_KEY = 'voice_timer_lang_v1';
     const STORAGE_GENDER_KEY = 'voice_timer_gender_v1';
     const STORAGE_BG_VOICE_KEY = 'voice_timer_bg_voice_v1';
+    const STORAGE_FINISH_ALARM_KEY = 'voice_timer_finish_alarm_v1';
 
     let currentThemeId = localStorage.getItem(STORAGE_THEME_KEY) || 'mint';
 
@@ -1215,6 +1223,10 @@
     let voiceGender = localStorage.getItem(STORAGE_GENDER_KEY) || 'female';
     let voiceMuted = localStorage.getItem(STORAGE_MUTE_KEY) === 'true';
     let bgVoiceEnabled = localStorage.getItem(STORAGE_BG_VOICE_KEY) !== 'false';
+    let finishAlarmEnabled = localStorage.getItem(STORAGE_FINISH_ALARM_KEY) !== 'false';
+    let webAlarmAudioCtx = null;
+    let webAlarmIntervalId = null;
+    let webAlarmTimeoutId = null;
     let keepScreenAwake = true;
     let wakeLockObj = null;
 
@@ -1263,6 +1275,8 @@
       if (sw) sw.classList.toggle('mute-on', voiceMuted);
       const bgSw = document.getElementById('bgVoiceSwitch');
       if (bgSw) bgSw.classList.toggle('on', bgVoiceEnabled);
+      const faSw = document.getElementById('finishAlarmSwitch');
+      if (faSw) faSw.classList.toggle('on', finishAlarmEnabled);
       setVoicePillSpeaking(voiceMuted ? false : isCurrentlySpeaking);
     }
 
@@ -1336,6 +1350,62 @@
     window.onNativeTtsState = function(isSpeaking) {
       setVoicePillSpeaking(isSpeaking);
     };
+
+    function unlockWebAlarmAudio() {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!webAlarmAudioCtx) webAlarmAudioCtx = new AudioCtx();
+        if (webAlarmAudioCtx.state === 'suspended') webAlarmAudioCtx.resume().catch(() => {});
+      } catch (e) {}
+    }
+
+    function playWebAlarmChimeOnce() {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!webAlarmAudioCtx) webAlarmAudioCtx = new AudioCtx();
+        if (webAlarmAudioCtx.state === 'suspended') webAlarmAudioCtx.resume().catch(() => {});
+        const now = webAlarmAudioCtx.currentTime;
+        const notes = [880, 1174.66];
+        notes.forEach((freq, idx) => {
+          const osc = webAlarmAudioCtx.createOscillator();
+          const gain = webAlarmAudioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + idx * 0.16);
+          gain.gain.setValueAtTime(0.0001, now + idx * 0.16);
+          gain.gain.exponentialRampToValueAtTime(0.28, now + idx * 0.16 + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.16 + 0.15);
+          osc.connect(gain);
+          gain.connect(webAlarmAudioCtx.destination);
+          osc.start(now + idx * 0.16);
+          osc.stop(now + idx * 0.16 + 0.16);
+        });
+      } catch (e) {}
+    }
+
+    function stopWebFinishAlarm() {
+      if (webAlarmIntervalId) {
+        clearInterval(webAlarmIntervalId);
+        webAlarmIntervalId = null;
+      }
+      if (webAlarmTimeoutId) {
+        clearTimeout(webAlarmTimeoutId);
+        webAlarmTimeoutId = null;
+      }
+    }
+
+    function playWebFinishAlarmThenSpeak() {
+      stopWebFinishAlarm();
+      playWebAlarmChimeOnce();
+      webAlarmIntervalId = setInterval(playWebAlarmChimeOnce, 750);
+      webAlarmTimeoutId = setTimeout(() => {
+        stopWebFinishAlarm();
+        if (!voiceMuted) {
+          speakText(buildSpokenPhrase(0, true));
+        }
+      }, 5000);
+    }
 
     function stopSpeech() {
       if (window.AndroidNative && typeof window.AndroidNative.stopSpeech === 'function') {
@@ -1451,7 +1521,8 @@
             voiceLang,
             voiceGender,
             voiceMuted,
-            bgVoiceEnabled
+            bgVoiceEnabled,
+            finishAlarmEnabled
           );
         } catch (e) {}
       }
@@ -1477,6 +1548,17 @@
       showToast(bgVoiceEnabled ? '🔊 Background voice ON' : 'Background voice OFF');
     }
 
+    function toggleFinishAlarm() {
+      finishAlarmEnabled = !finishAlarmEnabled;
+      localStorage.setItem(STORAGE_FINISH_ALARM_KEY, String(finishAlarmEnabled));
+      if (!finishAlarmEnabled) {
+        stopWebFinishAlarm();
+      }
+      syncNativeSettings();
+      updateMuteUi();
+      showToast(finishAlarmEnabled ? '🔔 Finish alarm (5s) ON' : 'Finish alarm OFF');
+    }
+
     function applyNativeStateObject(st) {
       if (!st || typeof st !== 'object') return;
       if (typeof st.muted === 'boolean') {
@@ -1486,6 +1568,10 @@
       if (typeof st.bgVoiceEnabled === 'boolean') {
         bgVoiceEnabled = st.bgVoiceEnabled;
         localStorage.setItem(STORAGE_BG_VOICE_KEY, String(bgVoiceEnabled));
+      }
+      if (typeof st.finishAlarmEnabled === 'boolean') {
+        finishAlarmEnabled = st.finishAlarmEnabled;
+        localStorage.setItem(STORAGE_FINISH_ALARM_KEY, String(finishAlarmEnabled));
       }
       if (typeof st.announceIntervalSec === 'number' && st.announceIntervalSec > 0) {
         announceIntervalSec = st.announceIntervalSec;
@@ -1631,7 +1717,11 @@
           rafId = null;
           document.body.classList.add('alarm-flash');
           updateDisplay();
-          speakText(buildSpokenPhrase(0, true));
+          if (finishAlarmEnabled) {
+            playWebFinishAlarmThenSpeak();
+          } else {
+            speakText(buildSpokenPhrase(0, true));
+          }
           return;
         }
       } else {
@@ -1651,6 +1741,8 @@
 
     function toggleStartPause() {
       document.body.classList.remove('alarm-flash');
+      stopWebFinishAlarm();
+      unlockWebAlarmAudio();
 
       if (isRunning) {
         isRunning = false;
@@ -1686,7 +1778,8 @@
             voiceLang,
             voiceGender,
             voiceMuted,
-            bgVoiceEnabled
+            bgVoiceEnabled,
+            finishAlarmEnabled
           );
         } catch (e) {}
       }
@@ -1702,6 +1795,7 @@
       lastFrameTime = null;
       lastAnnouncedBucket = null;
       document.body.classList.remove('alarm-flash');
+      stopWebFinishAlarm();
       stopSpeech();
 
       if (window.AndroidNative && typeof window.AndroidNative.stopTimerService === 'function') {
@@ -1728,6 +1822,7 @@
       lastFrameTime = null;
       lastAnnouncedBucket = null;
       document.body.classList.remove('alarm-flash');
+      stopWebFinishAlarm();
 
       if (window.AndroidNative && typeof window.AndroidNative.stopTimerService === 'function') {
         try { window.AndroidNative.stopTimerService(); } catch (e) {}
@@ -1762,6 +1857,7 @@
 
       lastAnnouncedBucket = null;
       document.body.classList.remove('alarm-flash');
+      stopWebFinishAlarm();
       stopSpeech();
 
       totalDurationMs = teaDurationsMs[teaBrew];
@@ -1784,7 +1880,8 @@
               voiceLang,
               voiceGender,
               voiceMuted,
-              bgVoiceEnabled
+              bgVoiceEnabled,
+              finishAlarmEnabled
             );
           } catch (e) {}
         }
@@ -1834,7 +1931,8 @@
               voiceLang,
               voiceGender,
               voiceMuted,
-              bgVoiceEnabled
+              bgVoiceEnabled,
+              finishAlarmEnabled
             );
           } catch (e) {}
         }
@@ -1877,6 +1975,7 @@
 
     function setZeroDuration() {
       isRunning = false;
+      stopWebFinishAlarm();
       if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
       if (window.AndroidNative && typeof window.AndroidNative.stopTimerService === 'function') {
         try { window.AndroidNative.stopTimerService(); } catch (e) {}
