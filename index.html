@@ -741,6 +741,114 @@
       transform: translateX(18px);
     }
 
+    .alarm-row-right {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .alarm-dur-group.hidden,
+    .alarm-options.hidden {
+      display: none;
+    }
+
+    .alarm-options {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding-top: 3px;
+      border-top: 1px dashed var(--border);
+    }
+
+    .alarm-sound-btn {
+      height: 24px;
+      max-width: 196px;
+      padding: 0 10px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: border-color 0.14s ease, background 0.14s ease;
+    }
+
+    .alarm-sound-btn:active {
+      border-color: var(--secondary);
+      background: var(--surface-alt);
+    }
+
+    .alarm-sound-label {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 152px;
+    }
+
+    .alarm-vol-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex: 1;
+      max-width: 196px;
+      justify-content: flex-end;
+    }
+
+    .alarm-vol-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      flex: 1;
+      height: 5px;
+      border-radius: 999px;
+      background: linear-gradient(
+        90deg,
+        var(--secondary) 0%,
+        var(--secondary) var(--vol-pct, 80%),
+        var(--surface-alt) var(--vol-pct, 80%),
+        var(--surface-alt) 100%
+      );
+      outline: none;
+      cursor: pointer;
+    }
+
+    .alarm-vol-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #ffffff;
+      border: 2px solid var(--secondary);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+      cursor: pointer;
+    }
+
+    .alarm-vol-slider::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #ffffff;
+      border: 2px solid var(--secondary);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+      cursor: pointer;
+    }
+
+    .alarm-vol-val {
+      font-size: 11px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-soft);
+      min-width: 32px;
+      text-align: right;
+    }
+
     .bottom-actions {
       display: flex;
       flex-direction: column;
@@ -971,10 +1079,36 @@
         </div>
 
         <div class="setting-row">
-          <span class="setting-name">Alarm (5s)</span>
-          <button type="button" class="wake-switch on" id="finishAlarmSwitch" onclick="toggleFinishAlarm()" aria-label="5-second alarm before voice">
-            <span class="wake-knob"></span>
-          </button>
+          <span class="setting-name">Alarm</span>
+          <div class="alarm-row-right">
+            <div class="seg-group alarm-dur-group" id="alarmDurationGroup">
+              <button type="button" class="seg-btn" data-alarm-dur="3" onclick="setFinishAlarmDuration(3)">3s</button>
+              <button type="button" class="seg-btn active-primary" data-alarm-dur="5" onclick="setFinishAlarmDuration(5)">5s</button>
+              <button type="button" class="seg-btn" data-alarm-dur="10" onclick="setFinishAlarmDuration(10)">10s</button>
+            </div>
+            <button type="button" class="wake-switch on" id="finishAlarmSwitch" onclick="toggleFinishAlarm()" aria-label="Alarm before voice">
+              <span class="wake-knob"></span>
+            </button>
+          </div>
+        </div>
+
+        <div class="alarm-options" id="alarmOptions">
+          <div class="setting-row">
+            <span class="setting-name">Sound</span>
+            <button type="button" class="alarm-sound-btn" id="alarmSoundBtn" onclick="openAlarmSoundPicker()" aria-label="Select system alarm sound">
+              <span>🔔</span>
+              <span class="alarm-sound-label" id="alarmSoundLabel">Default</span>
+              <span>▾</span>
+            </button>
+          </div>
+
+          <div class="setting-row">
+            <span class="setting-name">Volume</span>
+            <div class="alarm-vol-wrap">
+              <input type="range" class="alarm-vol-slider" id="alarmVolumeSlider" min="0" max="100" step="5" value="80" oninput="onAlarmVolumeInput(this.value)" onchange="onAlarmVolumeCommit(this.value)" aria-label="Alarm volume">
+              <span class="alarm-vol-val" id="alarmVolumeVal">80%</span>
+            </div>
+          </div>
         </div>
 
         <div class="setting-row">
@@ -1014,6 +1148,10 @@
     const STORAGE_GENDER_KEY = 'voice_timer_gender_v1';
     const STORAGE_BG_VOICE_KEY = 'voice_timer_bg_voice_v1';
     const STORAGE_FINISH_ALARM_KEY = 'voice_timer_finish_alarm_v1';
+    const STORAGE_FINISH_ALARM_DUR_KEY = 'voice_timer_finish_alarm_dur_v1';
+    const STORAGE_FINISH_ALARM_VOL_KEY = 'voice_timer_finish_alarm_vol_v1';
+    const STORAGE_FINISH_ALARM_URI_KEY = 'voice_timer_finish_alarm_uri_v1';
+    const STORAGE_FINISH_ALARM_TITLE_KEY = 'voice_timer_finish_alarm_title_v1';
 
     let currentThemeId = localStorage.getItem(STORAGE_THEME_KEY) || 'mint';
 
@@ -1224,6 +1362,18 @@
     let voiceMuted = localStorage.getItem(STORAGE_MUTE_KEY) === 'true';
     let bgVoiceEnabled = localStorage.getItem(STORAGE_BG_VOICE_KEY) !== 'false';
     let finishAlarmEnabled = localStorage.getItem(STORAGE_FINISH_ALARM_KEY) !== 'false';
+    let finishAlarmDurationSec = (() => {
+      const parsed = parseInt(localStorage.getItem(STORAGE_FINISH_ALARM_DUR_KEY) || '5', 10);
+      return [3, 5, 10].includes(parsed) ? parsed : 5;
+    })();
+    let finishAlarmVolume = (() => {
+      const raw = localStorage.getItem(STORAGE_FINISH_ALARM_VOL_KEY);
+      if (raw === null) return 80;
+      const parsed = parseInt(raw, 10);
+      return Number.isFinite(parsed) ? Math.max(0, Math.min(100, parsed)) : 80;
+    })();
+    let finishAlarmUri = localStorage.getItem(STORAGE_FINISH_ALARM_URI_KEY) || '';
+    let finishAlarmTitle = localStorage.getItem(STORAGE_FINISH_ALARM_TITLE_KEY) || '';
     let webAlarmAudioCtx = null;
     let webAlarmIntervalId = null;
     let webAlarmTimeoutId = null;
@@ -1277,6 +1427,7 @@
       if (bgSw) bgSw.classList.toggle('on', bgVoiceEnabled);
       const faSw = document.getElementById('finishAlarmSwitch');
       if (faSw) faSw.classList.toggle('on', finishAlarmEnabled);
+      updateAlarmUi();
       setVoicePillSpeaking(voiceMuted ? false : isCurrentlySpeaking);
     }
 
@@ -1360,12 +1511,15 @@
       } catch (e) {}
     }
 
-    function playWebAlarmChimeOnce() {
+    function playWebAlarmChimeOnce(volPct = finishAlarmVolume) {
       try {
+        const clamped = Math.max(0, Math.min(100, Number(volPct) || 0));
+        if (clamped <= 0) return;
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (!AudioCtx) return;
         if (!webAlarmAudioCtx) webAlarmAudioCtx = new AudioCtx();
         if (webAlarmAudioCtx.state === 'suspended') webAlarmAudioCtx.resume().catch(() => {});
+        const peak = Math.max(0.001, 0.34 * Math.pow(clamped / 100, 1.5));
         const now = webAlarmAudioCtx.currentTime;
         const notes = [880, 1174.66];
         notes.forEach((freq, idx) => {
@@ -1374,7 +1528,7 @@
           osc.type = 'sine';
           osc.frequency.setValueAtTime(freq, now + idx * 0.16);
           gain.gain.setValueAtTime(0.0001, now + idx * 0.16);
-          gain.gain.exponentialRampToValueAtTime(0.28, now + idx * 0.16 + 0.02);
+          gain.gain.exponentialRampToValueAtTime(peak, now + idx * 0.16 + 0.02);
           gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.16 + 0.15);
           osc.connect(gain);
           gain.connect(webAlarmAudioCtx.destination);
@@ -1393,18 +1547,121 @@
         clearTimeout(webAlarmTimeoutId);
         webAlarmTimeoutId = null;
       }
+      if (window.AndroidNative && typeof window.AndroidNative.stopAlarmPreview === 'function') {
+        try { window.AndroidNative.stopAlarmPreview(); } catch (e) {}
+      }
     }
 
     function playWebFinishAlarmThenSpeak() {
       stopWebFinishAlarm();
-      playWebAlarmChimeOnce();
-      webAlarmIntervalId = setInterval(playWebAlarmChimeOnce, 750);
+      const durMs = Math.max(1000, (finishAlarmDurationSec || 5) * 1000);
+      if (finishAlarmVolume > 0) {
+        playWebAlarmChimeOnce(finishAlarmVolume);
+        webAlarmIntervalId = setInterval(() => playWebAlarmChimeOnce(finishAlarmVolume), 750);
+      }
       webAlarmTimeoutId = setTimeout(() => {
         stopWebFinishAlarm();
         if (!voiceMuted) {
           speakText(buildSpokenPhrase(0, true));
         }
-      }, 5000);
+      }, durMs);
+    }
+
+    function previewFinishAlarm() {
+      if (!finishAlarmEnabled || finishAlarmVolume <= 0) {
+        stopWebFinishAlarm();
+        return;
+      }
+      if (window.AndroidNative && typeof window.AndroidNative.previewAlarmSound === 'function') {
+        try {
+          window.AndroidNative.previewAlarmSound(finishAlarmUri || '', finishAlarmVolume);
+          return;
+        } catch (e) {}
+      }
+      stopWebFinishAlarm();
+      unlockWebAlarmAudio();
+      playWebAlarmChimeOnce(finishAlarmVolume);
+      webAlarmIntervalId = setInterval(() => playWebAlarmChimeOnce(finishAlarmVolume), 750);
+      webAlarmTimeoutId = setTimeout(() => {
+        stopWebFinishAlarm();
+      }, 1600);
+    }
+
+    function updateAlarmUi() {
+      const opts = document.getElementById('alarmOptions');
+      const durGrp = document.getElementById('alarmDurationGroup');
+      const wasHidden = opts ? opts.classList.contains('hidden') : false;
+      if (opts) opts.classList.toggle('hidden', !finishAlarmEnabled);
+      if (durGrp) durGrp.classList.toggle('hidden', !finishAlarmEnabled);
+
+      document.querySelectorAll('[data-alarm-dur]').forEach(btn => {
+        btn.classList.toggle('active-primary', Number(btn.getAttribute('data-alarm-dur')) === finishAlarmDurationSec);
+      });
+
+      const lbl = document.getElementById('alarmSoundLabel');
+      if (lbl) {
+        lbl.textContent = finishAlarmTitle || 'Default';
+      }
+
+      const slider = document.getElementById('alarmVolumeSlider');
+      if (slider) {
+        slider.value = String(finishAlarmVolume);
+        slider.style.setProperty('--vol-pct', `${finishAlarmVolume}%`);
+      }
+      const valEl = document.getElementById('alarmVolumeVal');
+      if (valEl) {
+        valEl.textContent = `${finishAlarmVolume}%`;
+      }
+
+      const nowHidden = opts ? opts.classList.contains('hidden') : false;
+      if (wasHidden !== nowHidden) {
+        requestAnimationFrame(fitDialToViewport);
+      }
+    }
+
+    function setFinishAlarmDuration(sec) {
+      const clean = [3, 5, 10].includes(Number(sec)) ? Number(sec) : 5;
+      finishAlarmDurationSec = clean;
+      localStorage.setItem(STORAGE_FINISH_ALARM_DUR_KEY, String(finishAlarmDurationSec));
+      syncNativeSettings();
+      updateAlarmUi();
+      showToast(`🔔 Alarm duration: ${finishAlarmDurationSec}s`);
+    }
+
+    function openAlarmSoundPicker() {
+      if (window.AndroidNative && typeof window.AndroidNative.pickAlarmSound === 'function') {
+        try {
+          window.AndroidNative.pickAlarmSound(finishAlarmUri || '');
+          return;
+        } catch (e) {}
+      }
+      previewFinishAlarm();
+      showToast('System alarm picker is available in Android app');
+    }
+
+    window.onNativeAlarmSoundPicked = function(uriStr, titleStr) {
+      finishAlarmUri = typeof uriStr === 'string' ? uriStr : '';
+      finishAlarmTitle = typeof titleStr === 'string' && titleStr.trim() ? titleStr.trim() : 'Default';
+      localStorage.setItem(STORAGE_FINISH_ALARM_URI_KEY, finishAlarmUri);
+      localStorage.setItem(STORAGE_FINISH_ALARM_TITLE_KEY, finishAlarmTitle);
+      syncNativeSettings();
+      updateAlarmUi();
+      showToast(`🔔 Alarm: ${finishAlarmTitle}`);
+    };
+
+    function onAlarmVolumeInput(val) {
+      finishAlarmVolume = Math.max(0, Math.min(100, parseInt(val, 10) || 0));
+      localStorage.setItem(STORAGE_FINISH_ALARM_VOL_KEY, String(finishAlarmVolume));
+      const slider = document.getElementById('alarmVolumeSlider');
+      if (slider) slider.style.setProperty('--vol-pct', `${finishAlarmVolume}%`);
+      const valEl = document.getElementById('alarmVolumeVal');
+      if (valEl) valEl.textContent = `${finishAlarmVolume}%`;
+      syncNativeSettings();
+    }
+
+    function onAlarmVolumeCommit(val) {
+      onAlarmVolumeInput(val);
+      previewFinishAlarm();
     }
 
     function stopSpeech() {
@@ -1514,6 +1771,17 @@
     }
 
     function syncNativeSettings() {
+      if (window.AndroidNative && typeof window.AndroidNative.updateAlarmSettings === 'function') {
+        try {
+          window.AndroidNative.updateAlarmSettings(
+            finishAlarmEnabled,
+            finishAlarmDurationSec,
+            finishAlarmVolume,
+            finishAlarmUri || '',
+            finishAlarmTitle || ''
+          );
+        } catch (e) {}
+      }
       if (window.AndroidNative && typeof window.AndroidNative.updateTimerSettings === 'function') {
         try {
           window.AndroidNative.updateTimerSettings(
@@ -1556,7 +1824,7 @@
       }
       syncNativeSettings();
       updateMuteUi();
-      showToast(finishAlarmEnabled ? '🔔 Finish alarm (5s) ON' : 'Finish alarm OFF');
+      showToast(finishAlarmEnabled ? `🔔 Alarm (${finishAlarmDurationSec}s) ON` : 'Alarm OFF');
     }
 
     function applyNativeStateObject(st) {
@@ -1572,6 +1840,22 @@
       if (typeof st.finishAlarmEnabled === 'boolean') {
         finishAlarmEnabled = st.finishAlarmEnabled;
         localStorage.setItem(STORAGE_FINISH_ALARM_KEY, String(finishAlarmEnabled));
+      }
+      if (typeof st.finishAlarmDurationSec === 'number' && [3, 5, 10].includes(st.finishAlarmDurationSec)) {
+        finishAlarmDurationSec = st.finishAlarmDurationSec;
+        localStorage.setItem(STORAGE_FINISH_ALARM_DUR_KEY, String(finishAlarmDurationSec));
+      }
+      if (typeof st.finishAlarmVolume === 'number' && st.finishAlarmVolume >= 0 && st.finishAlarmVolume <= 100) {
+        finishAlarmVolume = st.finishAlarmVolume;
+        localStorage.setItem(STORAGE_FINISH_ALARM_VOL_KEY, String(finishAlarmVolume));
+      }
+      if (typeof st.finishAlarmUri === 'string' && st.finishAlarmUri.length > 0) {
+        finishAlarmUri = st.finishAlarmUri;
+        localStorage.setItem(STORAGE_FINISH_ALARM_URI_KEY, finishAlarmUri);
+      }
+      if (typeof st.finishAlarmTitle === 'string' && st.finishAlarmTitle.trim().length > 0) {
+        finishAlarmTitle = st.finishAlarmTitle.trim();
+        localStorage.setItem(STORAGE_FINISH_ALARM_TITLE_KEY, finishAlarmTitle);
       }
       if (typeof st.announceIntervalSec === 'number' && st.announceIntervalSec > 0) {
         announceIntervalSec = st.announceIntervalSec;
@@ -2087,6 +2371,13 @@
     applyTheme(currentThemeId);
     renderTabOrderAndUi();
     syncInputsFromTotal();
+    if (!finishAlarmTitle && window.AndroidNative && typeof window.AndroidNative.getDefaultAlarmTitle === 'function') {
+      try {
+        const defTitle = window.AndroidNative.getDefaultAlarmTitle();
+        if (defTitle && defTitle.trim()) finishAlarmTitle = defTitle.trim();
+      } catch (e) {}
+    }
+    syncNativeSettings();
     updateMuteUi();
     updateDisplay();
     applyWakeLockState();
