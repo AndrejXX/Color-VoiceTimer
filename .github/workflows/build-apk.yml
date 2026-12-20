@@ -327,6 +327,10 @@ jobs:
               public static final String EXTRA_MUTED = "muted";
               public static final String EXTRA_BG_VOICE = "bg_voice";
               public static final String EXTRA_FINISH_ALARM = "finish_alarm";
+              public static final String EXTRA_FINISH_ALARM_DUR_SEC = "finish_alarm_dur_sec";
+              public static final String EXTRA_FINISH_ALARM_VOL = "finish_alarm_vol";
+              public static final String EXTRA_FINISH_ALARM_URI = "finish_alarm_uri";
+              public static final String EXTRA_FINISH_ALARM_TITLE = "finish_alarm_title";
 
               public interface UiListener {
                   void onServiceStateChanged(String stateJson);
@@ -349,9 +353,11 @@ jobs:
               public static volatile boolean sMuted = false;
               public static volatile boolean sBgVoiceEnabled = true;
               public static volatile boolean sFinishAlarmEnabled = true;
+              public static volatile int sFinishAlarmDurationSec = 5;
+              public static volatile int sFinishAlarmVolume = 80;
+              public static volatile String sFinishAlarmUri = "";
+              public static volatile String sFinishAlarmTitle = "";
               public static volatile boolean sAppInForeground = true;
-
-              private static final long FINISH_ALARM_DURATION_MS = 5000L;
 
               private int nextAnnounceSec = -1;
               private long lastNotifSecond = -1L;
@@ -528,6 +534,10 @@ jobs:
                       o.put("muted", sMuted);
                       o.put("bgVoiceEnabled", sBgVoiceEnabled);
                       o.put("finishAlarmEnabled", sFinishAlarmEnabled);
+                      o.put("finishAlarmDurationSec", sFinishAlarmDurationSec);
+                      o.put("finishAlarmVolume", sFinishAlarmVolume);
+                      o.put("finishAlarmUri", sFinishAlarmUri != null ? sFinishAlarmUri : "");
+                      o.put("finishAlarmTitle", sFinishAlarmTitle != null ? sFinishAlarmTitle : "");
                       o.put("stoppedByNotification", stoppedByNotification);
                       return o.toString();
                   } catch (Exception e) {
@@ -535,48 +545,71 @@ jobs:
                   }
               }
 
+              public static float computeAlarmGain(int volumePercent) {
+                  int clamped = Math.max(0, Math.min(100, volumePercent));
+                  if (clamped <= 0) return 0.0f;
+                  if (clamped >= 100) return 1.0f;
+                  return (float) Math.pow(clamped / 100.0, 1.5);
+              }
+
+              public static Uri[] resolveAlarmCandidateUris(String customUriStr) {
+                  Uri customUri = null;
+                  if (customUriStr != null && !customUriStr.trim().isEmpty()) {
+                      try { customUri = Uri.parse(customUriStr.trim()); } catch (Exception ignored) {}
+                  }
+                  return new Uri[]{
+                          customUri,
+                          RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+                          RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+                          RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                  };
+              }
+
               private void startFinishAlarmThenSpeak() {
                   stopFinishAlarmInternal();
                   finishAlarmActive = true;
                   acquireWakeLock();
 
-                  boolean startedPlayer = false;
-                  Uri[] uris = new Uri[]{
-                          RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
-                          RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
-                          RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-                  };
-                  for (Uri uri : uris) {
-                      if (uri == null) continue;
-                      MediaPlayer mp = null;
-                      try {
-                          mp = new MediaPlayer();
-                          mp.setAudioAttributes(new AudioAttributes.Builder()
-                                  .setUsage(AudioAttributes.USAGE_ALARM)
-                                  .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                                  .build());
-                          mp.setDataSource(getApplicationContext(), uri);
-                          mp.setLooping(true);
-                          mp.prepare();
-                          mp.start();
-                          finishAlarmPlayer = mp;
-                          startedPlayer = true;
-                          break;
-                      } catch (Exception e) {
-                          if (mp != null) {
-                              try { mp.release(); } catch (Exception ignored) {}
+                  long durMs = Math.max(1000L, Math.min(30000L, sFinishAlarmDurationSec * 1000L));
+                  int volPct = Math.max(0, Math.min(100, sFinishAlarmVolume));
+
+                  if (volPct > 0) {
+                      float gain = computeAlarmGain(volPct);
+                      boolean startedPlayer = false;
+                      Uri[] uris = resolveAlarmCandidateUris(sFinishAlarmUri);
+                      for (Uri uri : uris) {
+                          if (uri == null) continue;
+                          MediaPlayer mp = null;
+                          try {
+                              mp = new MediaPlayer();
+                              mp.setAudioAttributes(new AudioAttributes.Builder()
+                                      .setUsage(AudioAttributes.USAGE_ALARM)
+                                      .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                      .build());
+                              mp.setDataSource(getApplicationContext(), uri);
+                              mp.setLooping(true);
+                              mp.prepare();
+                              mp.setVolume(gain, gain);
+                              mp.start();
+                              finishAlarmPlayer = mp;
+                              startedPlayer = true;
+                              break;
+                          } catch (Exception e) {
+                              if (mp != null) {
+                                  try { mp.release(); } catch (Exception ignored) {}
+                              }
                           }
+                      }
+
+                      if (!startedPlayer) {
+                          try {
+                              finishAlarmToneGen = new ToneGenerator(AudioManager.STREAM_ALARM, Math.max(1, volPct));
+                              handler.post(finishAlarmTonePulseRunnable);
+                          } catch (Exception ignored) {}
                       }
                   }
 
-                  if (!startedPlayer) {
-                      try {
-                          finishAlarmToneGen = new ToneGenerator(AudioManager.STREAM_ALARM, 90);
-                          handler.post(finishAlarmTonePulseRunnable);
-                      } catch (Exception ignored) {}
-                  }
-
-                  handler.postDelayed(finishAlarmEndRunnable, FINISH_ALARM_DURATION_MS);
+                  handler.postDelayed(finishAlarmEndRunnable, durMs);
               }
 
               private void stopFinishAlarmAudioOnly() {
@@ -733,6 +766,21 @@ jobs:
                       sMuted = intent.getBooleanExtra(EXTRA_MUTED, sMuted);
                       sBgVoiceEnabled = intent.getBooleanExtra(EXTRA_BG_VOICE, sBgVoiceEnabled);
                       sFinishAlarmEnabled = intent.getBooleanExtra(EXTRA_FINISH_ALARM, sFinishAlarmEnabled);
+                      if (intent.hasExtra(EXTRA_FINISH_ALARM_DUR_SEC)) {
+                          int dur = intent.getIntExtra(EXTRA_FINISH_ALARM_DUR_SEC, sFinishAlarmDurationSec);
+                          if (dur >= 1 && dur <= 30) sFinishAlarmDurationSec = dur;
+                      }
+                      if (intent.hasExtra(EXTRA_FINISH_ALARM_VOL)) {
+                          sFinishAlarmVolume = Math.max(0, Math.min(100, intent.getIntExtra(EXTRA_FINISH_ALARM_VOL, sFinishAlarmVolume)));
+                      }
+                      if (intent.hasExtra(EXTRA_FINISH_ALARM_URI)) {
+                          String u = intent.getStringExtra(EXTRA_FINISH_ALARM_URI);
+                          sFinishAlarmUri = u != null ? u : "";
+                      }
+                      if (intent.hasExtra(EXTRA_FINISH_ALARM_TITLE)) {
+                          String t = intent.getStringExtra(EXTRA_FINISH_ALARM_TITLE);
+                          sFinishAlarmTitle = t != null ? t : "";
+                      }
 
                       stopFinishAlarmInternal();
                       cancelAlarmNotification();
@@ -799,6 +847,27 @@ jobs:
                           if (!sFinishAlarmEnabled && finishAlarmActive) {
                               stopFinishAlarmInternal();
                           }
+                      }
+                      if (intent.hasExtra(EXTRA_FINISH_ALARM_DUR_SEC)) {
+                          int dur = intent.getIntExtra(EXTRA_FINISH_ALARM_DUR_SEC, sFinishAlarmDurationSec);
+                          if (dur >= 1 && dur <= 30) sFinishAlarmDurationSec = dur;
+                      }
+                      if (intent.hasExtra(EXTRA_FINISH_ALARM_VOL)) {
+                          sFinishAlarmVolume = Math.max(0, Math.min(100, intent.getIntExtra(EXTRA_FINISH_ALARM_VOL, sFinishAlarmVolume)));
+                          if (finishAlarmActive && finishAlarmPlayer != null) {
+                              try {
+                                  float g = computeAlarmGain(sFinishAlarmVolume);
+                                  finishAlarmPlayer.setVolume(g, g);
+                              } catch (Exception ignored) {}
+                          }
+                      }
+                      if (intent.hasExtra(EXTRA_FINISH_ALARM_URI)) {
+                          String u = intent.getStringExtra(EXTRA_FINISH_ALARM_URI);
+                          sFinishAlarmUri = u != null ? u : "";
+                      }
+                      if (intent.hasExtra(EXTRA_FINISH_ALARM_TITLE)) {
+                          String t = intent.getStringExtra(EXTRA_FINISH_ALARM_TITLE);
+                          sFinishAlarmTitle = t != null ? t : "";
                       }
                       if (sActive) {
                           updateRunningNotification();
@@ -1231,13 +1300,23 @@ jobs:
 
           import android.content.Intent;
           import android.content.pm.PackageManager;
+          import android.media.AudioAttributes;
           import android.media.AudioManager;
+          import android.media.MediaPlayer;
+          import android.media.Ringtone;
+          import android.media.RingtoneManager;
+          import android.media.ToneGenerator;
+          import android.net.Uri;
           import android.os.Build;
           import android.os.Bundle;
+          import android.os.Handler;
+          import android.os.Looper;
           import android.speech.tts.TextToSpeech;
           import android.speech.tts.UtteranceProgressListener;
           import android.view.WindowManager;
           import android.webkit.JavascriptInterface;
+          import androidx.activity.result.ActivityResultLauncher;
+          import androidx.activity.result.contract.ActivityResultContracts;
           import androidx.core.app.ActivityCompat;
           import androidx.core.content.ContextCompat;
           import com.getcapacitor.BridgeActivity;
@@ -1247,10 +1326,52 @@ jobs:
           public class MainActivity extends BridgeActivity implements TimerForegroundService.UiListener {
               private TextToSpeech tts;
               private boolean ttsReady = false;
+              private ActivityResultLauncher<Intent> alarmPickerLauncher;
+              private final Handler previewHandler = new Handler(Looper.getMainLooper());
+              private MediaPlayer previewAlarmPlayer;
+              private ToneGenerator previewToneGen;
+              private final Runnable stopPreviewRunnable = this::stopAlarmPreviewInternal;
 
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
+
+                  alarmPickerLauncher = registerForActivityResult(
+                          new ActivityResultContracts.StartActivityForResult(),
+                          result -> {
+                              if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                                  Uri picked = null;
+                                  try {
+                                      if (Build.VERSION.SDK_INT >= 33) {
+                                          picked = result.getData().getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri.class);
+                                      } else {
+                                          @SuppressWarnings("deprecation")
+                                          Uri legacy = result.getData().getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI);
+                                          picked = legacy;
+                                      }
+                                  } catch (Exception ignored) {}
+                                  if (picked != null) {
+                                      String uriStr = picked.toString();
+                                      String title = resolveRingtoneTitle(picked);
+                                      TimerForegroundService.sFinishAlarmUri = uriStr;
+                                      TimerForegroundService.sFinishAlarmTitle = title;
+                                      if (TimerForegroundService.sActive) {
+                                          Intent upd = new Intent(MainActivity.this, TimerForegroundService.class);
+                                          upd.setAction(TimerForegroundService.ACTION_UPDATE_SETTINGS);
+                                          upd.putExtra(TimerForegroundService.EXTRA_FINISH_ALARM_URI, uriStr);
+                                          upd.putExtra(TimerForegroundService.EXTRA_FINISH_ALARM_TITLE, title);
+                                          startService(upd);
+                                      }
+                                      if (this.bridge != null && this.bridge.getWebView() != null) {
+                                          final String js = "if (window.onNativeAlarmSoundPicked) { window.onNativeAlarmSoundPicked("
+                                                  + JSONObject.quote(uriStr) + "," + JSONObject.quote(title) + "); }";
+                                          this.bridge.getWebView().post(() -> this.bridge.getWebView().evaluateJavascript(js, null));
+                                      }
+                                      playAlarmPreviewInternal(uriStr, TimerForegroundService.sFinishAlarmVolume);
+                                  }
+                              }
+                          }
+                  );
 
                   // Prevent duplicate instance when tapping launcher icon while already running in background
                   Intent launchIntent = getIntent();
@@ -1312,6 +1433,7 @@ jobs:
               @Override
               public void onStop() {
                   TimerForegroundService.sAppInForeground = false;
+                  stopAlarmPreviewInternal();
                   super.onStop();
               }
 
@@ -1346,6 +1468,78 @@ jobs:
                       ContextCompat.startForegroundService(this, intent);
                   } else {
                       startService(intent);
+                  }
+              }
+
+              private String resolveRingtoneTitle(Uri uri) {
+                  if (uri == null) return "Default";
+                  try {
+                      Ringtone rt = RingtoneManager.getRingtone(this, uri);
+                      if (rt != null) {
+                          String title = rt.getTitle(this);
+                          if (title != null && !title.trim().isEmpty()) {
+                              return title.trim();
+                          }
+                      }
+                  } catch (Exception ignored) {}
+                  return "Default";
+              }
+
+              private void playAlarmPreviewInternal(String uriStr, int volumePct) {
+                  stopAlarmPreviewInternal();
+                  int clamped = Math.max(0, Math.min(100, volumePct));
+                  if (clamped <= 0) return;
+
+                  float gain = TimerForegroundService.computeAlarmGain(clamped);
+                  boolean started = false;
+                  Uri[] uris = TimerForegroundService.resolveAlarmCandidateUris(uriStr);
+                  for (Uri uri : uris) {
+                      if (uri == null) continue;
+                      MediaPlayer mp = null;
+                      try {
+                          mp = new MediaPlayer();
+                          mp.setAudioAttributes(new AudioAttributes.Builder()
+                                  .setUsage(AudioAttributes.USAGE_ALARM)
+                                  .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                  .build());
+                          mp.setDataSource(getApplicationContext(), uri);
+                          mp.setLooping(true);
+                          mp.prepare();
+                          mp.setVolume(gain, gain);
+                          mp.start();
+                          previewAlarmPlayer = mp;
+                          started = true;
+                          break;
+                      } catch (Exception e) {
+                          if (mp != null) {
+                              try { mp.release(); } catch (Exception ignored) {}
+                          }
+                      }
+                  }
+
+                  if (!started) {
+                      try {
+                          previewToneGen = new ToneGenerator(AudioManager.STREAM_ALARM, Math.max(1, clamped));
+                          previewToneGen.startTone(ToneGenerator.TONE_PROP_BEEP2, 700);
+                      } catch (Exception ignored) {}
+                  }
+
+                  previewHandler.postDelayed(stopPreviewRunnable, 1800L);
+              }
+
+              private void stopAlarmPreviewInternal() {
+                  previewHandler.removeCallbacks(stopPreviewRunnable);
+                  if (previewAlarmPlayer != null) {
+                      try {
+                          if (previewAlarmPlayer.isPlaying()) previewAlarmPlayer.stop();
+                      } catch (Exception ignored) {}
+                      try { previewAlarmPlayer.release(); } catch (Exception ignored) {}
+                      previewAlarmPlayer = null;
+                  }
+                  if (previewToneGen != null) {
+                      try { previewToneGen.stopTone(); } catch (Exception ignored) {}
+                      try { previewToneGen.release(); } catch (Exception ignored) {}
+                      previewToneGen = null;
                   }
               }
 
@@ -1449,6 +1643,11 @@ jobs:
                           i.putExtra(TimerForegroundService.EXTRA_MUTED, muted);
                           i.putExtra(TimerForegroundService.EXTRA_BG_VOICE, bgVoiceEnabled);
                           i.putExtra(TimerForegroundService.EXTRA_FINISH_ALARM, finishAlarmEnabled);
+                          i.putExtra(TimerForegroundService.EXTRA_FINISH_ALARM_DUR_SEC, TimerForegroundService.sFinishAlarmDurationSec);
+                          i.putExtra(TimerForegroundService.EXTRA_FINISH_ALARM_VOL, TimerForegroundService.sFinishAlarmVolume);
+                          i.putExtra(TimerForegroundService.EXTRA_FINISH_ALARM_URI, TimerForegroundService.sFinishAlarmUri);
+                          i.putExtra(TimerForegroundService.EXTRA_FINISH_ALARM_TITLE, TimerForegroundService.sFinishAlarmTitle);
+                          stopAlarmPreviewInternal();
                           startServiceCompat(i);
                       });
                   }
@@ -1529,6 +1728,81 @@ jobs:
                   }
 
                   @JavascriptInterface
+                  public void updateAlarmSettings(
+                          final boolean enabled,
+                          final int durationSec,
+                          final int volumePct,
+                          final String uriStr,
+                          final String titleStr
+                  ) {
+                      final int cleanDur = (durationSec >= 1 && durationSec <= 30) ? durationSec : 5;
+                      final int cleanVol = Math.max(0, Math.min(100, volumePct));
+                      final String cleanUri = uriStr != null ? uriStr : "";
+                      final String cleanTitle = titleStr != null ? titleStr : "";
+
+                      TimerForegroundService.sFinishAlarmEnabled = enabled;
+                      TimerForegroundService.sFinishAlarmDurationSec = cleanDur;
+                      TimerForegroundService.sFinishAlarmVolume = cleanVol;
+                      TimerForegroundService.sFinishAlarmUri = cleanUri;
+                      TimerForegroundService.sFinishAlarmTitle = cleanTitle;
+
+                      runOnUiThread(() -> {
+                          if (!enabled) {
+                              stopAlarmPreviewInternal();
+                          }
+                          if (TimerForegroundService.sActive) {
+                              Intent i = new Intent(MainActivity.this, TimerForegroundService.class);
+                              i.setAction(TimerForegroundService.ACTION_UPDATE_SETTINGS);
+                              i.putExtra(TimerForegroundService.EXTRA_FINISH_ALARM, enabled);
+                              i.putExtra(TimerForegroundService.EXTRA_FINISH_ALARM_DUR_SEC, cleanDur);
+                              i.putExtra(TimerForegroundService.EXTRA_FINISH_ALARM_VOL, cleanVol);
+                              i.putExtra(TimerForegroundService.EXTRA_FINISH_ALARM_URI, cleanUri);
+                              i.putExtra(TimerForegroundService.EXTRA_FINISH_ALARM_TITLE, cleanTitle);
+                              startService(i);
+                          }
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void pickAlarmSound(final String currentUriStr) {
+                      runOnUiThread(() -> {
+                          stopAlarmPreviewInternal();
+                          try {
+                              Intent intent = new Intent(RingtoneManager.ACTION_RINGTONE_PICKER);
+                              intent.putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM);
+                              intent.putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Select Alarm Sound");
+                              intent.putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true);
+                              intent.putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false);
+                              Uri defaultAlarm = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+                              intent.putExtra(RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI, defaultAlarm);
+                              Uri existing = defaultAlarm;
+                              if (currentUriStr != null && !currentUriStr.trim().isEmpty()) {
+                                  try { existing = Uri.parse(currentUriStr.trim()); } catch (Exception ignored) {}
+                              }
+                              intent.putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existing);
+                              if (alarmPickerLauncher != null) {
+                                  alarmPickerLauncher.launch(intent);
+                              }
+                          } catch (Exception ignored) {}
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void previewAlarmSound(final String uriStr, final int volumePct) {
+                      runOnUiThread(() -> playAlarmPreviewInternal(uriStr, volumePct));
+                  }
+
+                  @JavascriptInterface
+                  public void stopAlarmPreview() {
+                      runOnUiThread(MainActivity.this::stopAlarmPreviewInternal);
+                  }
+
+                  @JavascriptInterface
+                  public String getDefaultAlarmTitle() {
+                      return resolveRingtoneTitle(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM));
+                  }
+
+                  @JavascriptInterface
                   public String getTimerStateJson() {
                       return TimerForegroundService.buildStateJson(false);
                   }
@@ -1545,6 +1819,7 @@ jobs:
               public void onDestroy() {
                   TimerForegroundService.sAppInForeground = false;
                   TimerForegroundService.setUiListener(null);
+                  stopAlarmPreviewInternal();
                   if (tts != null) {
                       tts.stop();
                       tts.shutdown();
