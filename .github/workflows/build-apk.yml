@@ -281,6 +281,10 @@ jobs:
           import android.media.AudioAttributes;
           import android.media.AudioFocusRequest;
           import android.media.AudioManager;
+          import android.media.MediaPlayer;
+          import android.media.RingtoneManager;
+          import android.media.ToneGenerator;
+          import android.net.Uri;
           import android.os.Build;
           import android.os.Bundle;
           import android.os.Handler;
@@ -322,6 +326,7 @@ jobs:
               public static final String EXTRA_GENDER = "gender";
               public static final String EXTRA_MUTED = "muted";
               public static final String EXTRA_BG_VOICE = "bg_voice";
+              public static final String EXTRA_FINISH_ALARM = "finish_alarm";
 
               public interface UiListener {
                   void onServiceStateChanged(String stateJson);
@@ -343,7 +348,10 @@ jobs:
               public static volatile String sVoiceGender = "female";
               public static volatile boolean sMuted = false;
               public static volatile boolean sBgVoiceEnabled = true;
+              public static volatile boolean sFinishAlarmEnabled = true;
               public static volatile boolean sAppInForeground = true;
+
+              private static final long FINISH_ALARM_DURATION_MS = 5000L;
 
               private int nextAnnounceSec = -1;
               private long lastNotifSecond = -1L;
@@ -358,7 +366,39 @@ jobs:
               private AudioFocusRequest audioFocusRequest;
               private boolean hasAudioFocus = false;
 
+              private MediaPlayer finishAlarmPlayer;
+              private ToneGenerator finishAlarmToneGen;
+              private boolean finishAlarmActive = false;
+
               private final Runnable abandonFocusSafetyRunnable = this::abandonSpeechAudioFocus;
+
+              private final Runnable releaseWakeLockRunnable = () -> {
+                  if (!sRunning && !finishAlarmActive) releaseWakeLock();
+              };
+
+              private final Runnable finishAlarmTonePulseRunnable = new Runnable() {
+                  @Override
+                  public void run() {
+                      if (!finishAlarmActive) return;
+                      try {
+                          if (finishAlarmToneGen != null) {
+                              finishAlarmToneGen.startTone(ToneGenerator.TONE_PROP_BEEP2, 350);
+                          }
+                      } catch (Exception ignored) {}
+                      handler.postDelayed(this, 750L);
+                  }
+              };
+
+              private final Runnable finishAlarmEndRunnable = () -> {
+                  boolean wasActive = finishAlarmActive;
+                  finishAlarmActive = false;
+                  stopFinishAlarmAudioOnly();
+                  if (wasActive && sFinished && shouldSpeakNow()) {
+                      speakInternal(buildSpokenPhrase(0, true));
+                  }
+                  handler.removeCallbacks(releaseWakeLockRunnable);
+                  handler.postDelayed(releaseWakeLockRunnable, 4500L);
+              };
 
               private final Runnable tickRunnable = new Runnable() {
                   @Override
@@ -375,16 +415,19 @@ jobs:
                               sRunning = false;
                               sFinished = true;
                               nextAnnounceSec = -1;
-                              if (shouldSpeakNow()) {
-                                  speakInternal(buildSpokenPhrase(0, true));
-                              }
                               showFinishedNotification();
                               stopForegroundCompat();
                               notifyUi(false);
-                              // Keep WakeLock briefly so final TTS finishes cleanly even with screen off
-                              handler.postDelayed(() -> {
-                                  if (!sRunning) releaseWakeLock();
-                              }, 4500L);
+                              if (sFinishAlarmEnabled) {
+                                  startFinishAlarmThenSpeak();
+                              } else {
+                                  if (shouldSpeakNow()) {
+                                      speakInternal(buildSpokenPhrase(0, true));
+                                  }
+                                  // Keep WakeLock briefly so final TTS finishes cleanly even with screen off
+                                  handler.removeCallbacks(releaseWakeLockRunnable);
+                                  handler.postDelayed(releaseWakeLockRunnable, 4500L);
+                              }
                               return;
                           }
 
@@ -484,11 +527,79 @@ jobs:
                       o.put("voiceGender", sVoiceGender);
                       o.put("muted", sMuted);
                       o.put("bgVoiceEnabled", sBgVoiceEnabled);
+                      o.put("finishAlarmEnabled", sFinishAlarmEnabled);
                       o.put("stoppedByNotification", stoppedByNotification);
                       return o.toString();
                   } catch (Exception e) {
                       return "{}";
                   }
+              }
+
+              private void startFinishAlarmThenSpeak() {
+                  stopFinishAlarmInternal();
+                  finishAlarmActive = true;
+                  acquireWakeLock();
+
+                  boolean startedPlayer = false;
+                  Uri[] uris = new Uri[]{
+                          RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+                          RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+                          RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                  };
+                  for (Uri uri : uris) {
+                      if (uri == null) continue;
+                      MediaPlayer mp = null;
+                      try {
+                          mp = new MediaPlayer();
+                          mp.setAudioAttributes(new AudioAttributes.Builder()
+                                  .setUsage(AudioAttributes.USAGE_ALARM)
+                                  .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                  .build());
+                          mp.setDataSource(getApplicationContext(), uri);
+                          mp.setLooping(true);
+                          mp.prepare();
+                          mp.start();
+                          finishAlarmPlayer = mp;
+                          startedPlayer = true;
+                          break;
+                      } catch (Exception e) {
+                          if (mp != null) {
+                              try { mp.release(); } catch (Exception ignored) {}
+                          }
+                      }
+                  }
+
+                  if (!startedPlayer) {
+                      try {
+                          finishAlarmToneGen = new ToneGenerator(AudioManager.STREAM_ALARM, 90);
+                          handler.post(finishAlarmTonePulseRunnable);
+                      } catch (Exception ignored) {}
+                  }
+
+                  handler.postDelayed(finishAlarmEndRunnable, FINISH_ALARM_DURATION_MS);
+              }
+
+              private void stopFinishAlarmAudioOnly() {
+                  handler.removeCallbacks(finishAlarmTonePulseRunnable);
+                  if (finishAlarmPlayer != null) {
+                      try {
+                          if (finishAlarmPlayer.isPlaying()) finishAlarmPlayer.stop();
+                      } catch (Exception ignored) {}
+                      try { finishAlarmPlayer.release(); } catch (Exception ignored) {}
+                      finishAlarmPlayer = null;
+                  }
+                  if (finishAlarmToneGen != null) {
+                      try { finishAlarmToneGen.stopTone(); } catch (Exception ignored) {}
+                      try { finishAlarmToneGen.release(); } catch (Exception ignored) {}
+                      finishAlarmToneGen = null;
+                  }
+              }
+
+              private void stopFinishAlarmInternal() {
+                  finishAlarmActive = false;
+                  handler.removeCallbacks(finishAlarmEndRunnable);
+                  handler.removeCallbacks(releaseWakeLockRunnable);
+                  stopFinishAlarmAudioOnly();
               }
 
               public static AudioAttributes buildSpeechAudioAttributes() {
@@ -621,7 +732,9 @@ jobs:
                       if ("male".equals(gd) || "female".equals(gd)) sVoiceGender = gd;
                       sMuted = intent.getBooleanExtra(EXTRA_MUTED, sMuted);
                       sBgVoiceEnabled = intent.getBooleanExtra(EXTRA_BG_VOICE, sBgVoiceEnabled);
+                      sFinishAlarmEnabled = intent.getBooleanExtra(EXTRA_FINISH_ALARM, sFinishAlarmEnabled);
 
+                      stopFinishAlarmInternal();
                       cancelAlarmNotification();
                       sActive = true;
                       sRunning = true;
@@ -681,6 +794,12 @@ jobs:
                       if (intent.hasExtra(EXTRA_BG_VOICE)) {
                           sBgVoiceEnabled = intent.getBooleanExtra(EXTRA_BG_VOICE, sBgVoiceEnabled);
                       }
+                      if (intent.hasExtra(EXTRA_FINISH_ALARM)) {
+                          sFinishAlarmEnabled = intent.getBooleanExtra(EXTRA_FINISH_ALARM, sFinishAlarmEnabled);
+                          if (!sFinishAlarmEnabled && finishAlarmActive) {
+                              stopFinishAlarmInternal();
+                          }
+                      }
                       if (sActive) {
                           updateRunningNotification();
                       }
@@ -688,6 +807,7 @@ jobs:
                   } else if (ACTION_STOP.equals(action)) {
                       boolean fromNotif = intent.getBooleanExtra("from_notif", false);
                       handler.removeCallbacks(tickRunnable);
+                      stopFinishAlarmInternal();
                       pendingSpeechText = null;
                       if (tts != null) tts.stop();
                       abandonSpeechAudioFocus();
@@ -716,6 +836,7 @@ jobs:
                   }
                   sRunning = false;
                   handler.removeCallbacks(tickRunnable);
+                  stopFinishAlarmInternal();
                   pendingSpeechText = null;
                   if (tts != null) {
                       tts.stop();
@@ -898,6 +1019,7 @@ jobs:
                           .setContentTitle("Voice Timer")
                           .setContentText(doneMsg)
                           .setAutoCancel(true)
+                          .setSilent(sFinishAlarmEnabled)
                           .setPriority(NotificationCompat.PRIORITY_HIGH)
                           .setCategory(NotificationCompat.CATEGORY_ALARM)
                           .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -1087,6 +1209,7 @@ jobs:
               @Override
               public void onDestroy() {
                   handler.removeCallbacks(tickRunnable);
+                  stopFinishAlarmInternal();
                   abandonSpeechAudioFocus();
                   releaseWakeLock();
                   if (tts != null) {
@@ -1298,6 +1421,21 @@ jobs:
                           final boolean muted,
                           final boolean bgVoiceEnabled
                   ) {
+                      startTimerService(mode, totalDurationMs, currentMs, announceIntervalSec, voiceLang, voiceGender, muted, bgVoiceEnabled, TimerForegroundService.sFinishAlarmEnabled);
+                  }
+
+                  @JavascriptInterface
+                  public void startTimerService(
+                          final String mode,
+                          final long totalDurationMs,
+                          final long currentMs,
+                          final int announceIntervalSec,
+                          final String voiceLang,
+                          final String voiceGender,
+                          final boolean muted,
+                          final boolean bgVoiceEnabled,
+                          final boolean finishAlarmEnabled
+                  ) {
                       runOnUiThread(() -> {
                           requestNotificationPermissionIfNeeded();
                           Intent i = new Intent(MainActivity.this, TimerForegroundService.class);
@@ -1310,6 +1448,7 @@ jobs:
                           i.putExtra(TimerForegroundService.EXTRA_GENDER, voiceGender);
                           i.putExtra(TimerForegroundService.EXTRA_MUTED, muted);
                           i.putExtra(TimerForegroundService.EXTRA_BG_VOICE, bgVoiceEnabled);
+                          i.putExtra(TimerForegroundService.EXTRA_FINISH_ALARM, finishAlarmEnabled);
                           startServiceCompat(i);
                       });
                   }
@@ -1351,11 +1490,24 @@ jobs:
                           final boolean muted,
                           final boolean bgVoiceEnabled
                   ) {
+                      updateTimerSettings(announceIntervalSec, voiceLang, voiceGender, muted, bgVoiceEnabled, TimerForegroundService.sFinishAlarmEnabled);
+                  }
+
+                  @JavascriptInterface
+                  public void updateTimerSettings(
+                          final int announceIntervalSec,
+                          final String voiceLang,
+                          final String voiceGender,
+                          final boolean muted,
+                          final boolean bgVoiceEnabled,
+                          final boolean finishAlarmEnabled
+                  ) {
                       TimerForegroundService.sAnnounceIntervalSec = Math.max(5, announceIntervalSec);
                       if ("hr".equals(voiceLang) || "en".equals(voiceLang)) TimerForegroundService.sVoiceLang = voiceLang;
                       if ("male".equals(voiceGender) || "female".equals(voiceGender)) TimerForegroundService.sVoiceGender = voiceGender;
                       TimerForegroundService.sMuted = muted;
                       TimerForegroundService.sBgVoiceEnabled = bgVoiceEnabled;
+                      TimerForegroundService.sFinishAlarmEnabled = finishAlarmEnabled;
 
                       runOnUiThread(() -> {
                           if (muted && tts != null) {
@@ -1370,6 +1522,7 @@ jobs:
                               i.putExtra(TimerForegroundService.EXTRA_GENDER, voiceGender);
                               i.putExtra(TimerForegroundService.EXTRA_MUTED, muted);
                               i.putExtra(TimerForegroundService.EXTRA_BG_VOICE, bgVoiceEnabled);
+                              i.putExtra(TimerForegroundService.EXTRA_FINISH_ALARM, finishAlarmEnabled);
                               startService(i);
                           }
                       });
