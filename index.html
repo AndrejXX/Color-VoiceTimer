@@ -1175,6 +1175,7 @@
             <button type="button" class="seg-btn" data-interval="30" onclick="setAnnounceInterval(30)">0:30</button>
             <button type="button" class="seg-btn active-primary" data-interval="60" onclick="setAnnounceInterval(60)">1:00</button>
             <button type="button" class="seg-btn" data-interval="300" onclick="setAnnounceInterval(300)">5:00</button>
+            <button type="button" class="seg-btn" data-interval="600" onclick="setAnnounceInterval(600)">10:00</button>
           </div>
         </div>
 
@@ -1215,6 +1216,9 @@
               <button type="button" class="seg-btn" data-alarm-dur="3" onclick="setFinishAlarmDuration(3)">3s</button>
               <button type="button" class="seg-btn active-primary" data-alarm-dur="5" onclick="setFinishAlarmDuration(5)">5s</button>
               <button type="button" class="seg-btn" data-alarm-dur="10" onclick="setFinishAlarmDuration(10)">10s</button>
+              <button type="button" class="seg-btn" data-alarm-dur="30" onclick="setFinishAlarmDuration(30)">30s</button>
+              <button type="button" class="seg-btn" data-alarm-dur="60" onclick="setFinishAlarmDuration(60)">1m</button>
+              <button type="button" class="seg-btn" data-alarm-dur="0" onclick="setFinishAlarmDuration(0)" title="Until stopped" aria-label="Until stopped">∞</button>
             </div>
             <button type="button" class="wake-switch on" id="finishAlarmSwitch" onclick="toggleFinishAlarm()" aria-label="Alarm before voice">
               <span class="wake-knob"></span>
@@ -1486,7 +1490,7 @@
     let finishAlarmEnabled = localStorage.getItem(STORAGE_FINISH_ALARM_KEY) !== 'false';
     let finishAlarmDurationSec = (() => {
       const parsed = parseInt(localStorage.getItem(STORAGE_FINISH_ALARM_DUR_KEY) || '5', 10);
-      return [3, 5, 10].includes(parsed) ? parsed : 5;
+      return [3, 5, 10, 30, 60, 0].includes(parsed) ? parsed : 5;
     })();
     let finishAlarmVolume = (() => {
       const raw = localStorage.getItem(STORAGE_FINISH_ALARM_VOL_KEY);
@@ -1676,11 +1680,14 @@
 
     function playWebFinishAlarmThenSpeak() {
       stopWebFinishAlarm();
-      const durMs = Math.max(1000, (finishAlarmDurationSec || 5) * 1000);
       if (finishAlarmVolume > 0) {
         playWebAlarmChimeOnce(finishAlarmVolume);
         webAlarmIntervalId = setInterval(() => playWebAlarmChimeOnce(finishAlarmVolume), 750);
       }
+      if (finishAlarmDurationSec === 0) {
+        return;
+      }
+      const durMs = Math.max(1000, (finishAlarmDurationSec || 5) * 1000);
       webAlarmTimeoutId = setTimeout(() => {
         stopWebFinishAlarm();
         if (!voiceMuted) {
@@ -1741,13 +1748,19 @@
       }
     }
 
+    function formatAlarmDurLabel(sec) {
+      if (sec === 0) return 'Until stopped';
+      if (sec === 60) return '1 min';
+      return `${sec}s`;
+    }
+
     function setFinishAlarmDuration(sec) {
-      const clean = [3, 5, 10].includes(Number(sec)) ? Number(sec) : 5;
+      const clean = [3, 5, 10, 30, 60, 0].includes(Number(sec)) ? Number(sec) : 5;
       finishAlarmDurationSec = clean;
       localStorage.setItem(STORAGE_FINISH_ALARM_DUR_KEY, String(finishAlarmDurationSec));
       syncNativeSettings();
       updateAlarmUi();
-      showToast(`🔔 Alarm duration: ${finishAlarmDurationSec}s`);
+      showToast(`🔔 Alarm: ${formatAlarmDurLabel(finishAlarmDurationSec)}`);
     }
 
     function openAlarmSoundPicker() {
@@ -1946,7 +1959,7 @@
       }
       syncNativeSettings();
       updateMuteUi();
-      showToast(finishAlarmEnabled ? `🔔 Alarm (${finishAlarmDurationSec}s) ON` : 'Alarm OFF');
+      showToast(finishAlarmEnabled ? `🔔 Alarm (${formatAlarmDurLabel(finishAlarmDurationSec)}) ON` : 'Alarm OFF');
     }
 
     function applyNativeStateObject(st) {
@@ -1963,7 +1976,7 @@
         finishAlarmEnabled = st.finishAlarmEnabled;
         localStorage.setItem(STORAGE_FINISH_ALARM_KEY, String(finishAlarmEnabled));
       }
-      if (typeof st.finishAlarmDurationSec === 'number' && [3, 5, 10].includes(st.finishAlarmDurationSec)) {
+      if (typeof st.finishAlarmDurationSec === 'number' && [3, 5, 10, 30, 60, 0].includes(st.finishAlarmDurationSec)) {
         finishAlarmDurationSec = st.finishAlarmDurationSec;
         localStorage.setItem(STORAGE_FINISH_ALARM_DUR_KEY, String(finishAlarmDurationSec));
       }
