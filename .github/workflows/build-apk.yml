@@ -570,7 +570,7 @@ jobs:
                   finishAlarmActive = true;
                   acquireWakeLock();
 
-                  long durMs = Math.max(1000L, Math.min(30000L, sFinishAlarmDurationSec * 1000L));
+                  long durMs = (sFinishAlarmDurationSec == 0) ? 0L : Math.max(1000L, Math.min(60000L, sFinishAlarmDurationSec * 1000L));
                   int volPct = Math.max(0, Math.min(100, sFinishAlarmVolume));
 
                   if (volPct > 0) {
@@ -609,7 +609,9 @@ jobs:
                       }
                   }
 
-                  handler.postDelayed(finishAlarmEndRunnable, durMs);
+                  if (durMs > 0L) {
+                      handler.postDelayed(finishAlarmEndRunnable, durMs);
+                  }
               }
 
               private void stopFinishAlarmAudioOnly() {
@@ -768,7 +770,7 @@ jobs:
                       sFinishAlarmEnabled = intent.getBooleanExtra(EXTRA_FINISH_ALARM, sFinishAlarmEnabled);
                       if (intent.hasExtra(EXTRA_FINISH_ALARM_DUR_SEC)) {
                           int dur = intent.getIntExtra(EXTRA_FINISH_ALARM_DUR_SEC, sFinishAlarmDurationSec);
-                          if (dur >= 1 && dur <= 30) sFinishAlarmDurationSec = dur;
+                          if (dur == 0 || (dur >= 1 && dur <= 60)) sFinishAlarmDurationSec = dur;
                       }
                       if (intent.hasExtra(EXTRA_FINISH_ALARM_VOL)) {
                           sFinishAlarmVolume = Math.max(0, Math.min(100, intent.getIntExtra(EXTRA_FINISH_ALARM_VOL, sFinishAlarmVolume)));
@@ -850,7 +852,7 @@ jobs:
                       }
                       if (intent.hasExtra(EXTRA_FINISH_ALARM_DUR_SEC)) {
                           int dur = intent.getIntExtra(EXTRA_FINISH_ALARM_DUR_SEC, sFinishAlarmDurationSec);
-                          if (dur >= 1 && dur <= 30) sFinishAlarmDurationSec = dur;
+                          if (dur == 0 || (dur >= 1 && dur <= 60)) sFinishAlarmDurationSec = dur;
                       }
                       if (intent.hasExtra(EXTRA_FINISH_ALARM_VOL)) {
                           sFinishAlarmVolume = Math.max(0, Math.min(100, intent.getIntExtra(EXTRA_FINISH_ALARM_VOL, sFinishAlarmVolume)));
@@ -1735,7 +1737,7 @@ jobs:
                           final String uriStr,
                           final String titleStr
                   ) {
-                      final int cleanDur = (durationSec >= 1 && durationSec <= 30) ? durationSec : 5;
+                      final int cleanDur = (durationSec == 0 || (durationSec >= 1 && durationSec <= 60)) ? durationSec : 5;
                       final int cleanVol = Math.max(0, Math.min(100, volumePct));
                       final String cleanUri = uriStr != null ? uriStr : "";
                       final String cleanTitle = titleStr != null ? titleStr : "";
